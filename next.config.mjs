@@ -21,6 +21,7 @@ const nextConfig = {
     ];
   },
   experimental: {
+    agentUpgrade: "security", // remind during dev/build only when the installed Next.js has a security advisory
     serverActions: { bodySizeLimit: "6mb" }, // Excel import uploads
   },
 };
