@@ -147,7 +147,20 @@ export function MeetingForm({
               <L label="Country *">
                 <input name="newClientCountry" className="input" defaultValue="Saudi Arabia" maxLength={100} />
               </L>
-              <p className="text-xs text-slate-600 md:col-span-2">Saved to the client master. Clients added by Users wait for Admin review.</p>
+              <p className="text-xs text-slate-600 md:col-span-2">
+                Saved to the client master
+                {(() => {
+                  const u = options.primaryBu ? quickAddUnit(options.primaryBu, buIds.filter((b) => options.bus.some((x) => x.id === b))) : null;
+                  const name = options.bus.find((b) => b.id === u)?.name;
+                  return name ? (
+                    <>
+                      {" "}
+                      as a client of <b>{name}</b> (only people in {name} will see it)
+                    </>
+                  ) : null;
+                })()}
+                . Clients added by Users wait for Admin review.
+              </p>
             </div>
           )}
           <L label="Meeting type">

@@ -15,6 +15,7 @@ import { TaskMiniList } from "@/components/task-mini-list";
 import { fmtDay, fmtPlainDate, fmtTime, STATUS_LABEL, STATUS_TONE, TYPE_LABEL } from "@/lib/meetings";
 import { isSimilar } from "@/lib/similar";
 import { ClientTags } from "@/components/client-tags";
+import { ConfirmSubmitButton } from "@/components/confirm-submit";
 import { logsFor } from "@/lib/daily-log";
 import { LogForm } from "../../log/log-form";
 import { LogList } from "../../log/log-list";
@@ -241,7 +242,24 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
           <div className="flex flex-wrap items-center gap-3">
             <form action={approveClient.bind(null, id)} className="flex flex-wrap items-center gap-2">
               <input name="remarks" maxLength={1000} placeholder="Remarks (optional), e.g. checked with the BD team" className="input w-80 max-w-full" />
-              <SubmitButton>Approve</SubmitButton>
+              {isSuperAdmin(me) || me.buIds.length > 1 ? (
+                <ConfirmSubmitButton
+                  title="Confirm the business unit"
+                  body={
+                    <>
+                      <p>
+                        You are approving <b>{client.name}</b> as a client of <b>{client.businessUnit.name}</b>.
+                      </p>
+                      <p>Only people in {client.businessUnit.name} will see it, and its bids and vendor registration will be this unit&apos;s. If it belongs to another unit, edit the client and change its business unit first.</p>
+                    </>
+                  }
+                  confirm={`Approve for ${client.businessUnit.name}`}
+                >
+                  Approve
+                </ConfirmSubmitButton>
+              ) : (
+                <SubmitButton>Approve</SubmitButton>
+              )}
             </form>
             {canMerge && (
               <form action={mergeClient.bind(null, id)} className="flex items-center gap-2">

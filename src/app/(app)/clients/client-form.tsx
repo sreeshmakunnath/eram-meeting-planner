@@ -1,5 +1,9 @@
 import Link from "next/link";
-import { ActionForm, SubmitButton } from "@/components/action-form";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { ActionForm } from "@/components/action-form";
+import { ClientSaveButton, type ClientMoveCounts } from "@/components/confirm-submit";
+import { db, schema } from "@/db";
+import { OPEN_BID_STAGES } from "@/lib/bids";
 import { ClientNameField } from "@/components/client-name-field";
 import { Field, labelize } from "@/components/ui";
 import type { Client } from "@/db/schema";
@@ -11,7 +15,7 @@ import { activeBusinessUnits, activeGroups, activeUsers, BD_STAGE_LABELS, BD_STA
 
 /** `limited`: the editor can fill in details but not change the account owner or business unit. */
 export async function ClientForm({ me, client, limited = false }: { me: SessionUser; client?: Client; limited?: boolean }) {
-  const [users, groups, allBus] = await Promise.all([activeUsers(), activeGroups(), activeBusinessUnits()]);
+  const [users, groups, allBus, counts] = await Promise.all([activeUsers(), activeGroups(), activeBusinessUnits(), client ? moveCounts(client.id) : undefined]);
   // A client can be put only in one of the person's own units, and moved only out of one of them.
   const allowed = allowedBuIds(me, allBus.map((b) => b.id));
   const bus = allBus.filter((b) => allowed.includes(b.id));
@@ -118,8 +122,29 @@ export async function ClientForm({ me, client, limited = false }: { me: SessionU
         <Link href={client ? `/clients/${client.id}` : "/clients"} className="btn-secondary">
           Cancel
         </Link>
-        <SubmitButton>{client ? "Save client" : "Add client"}</SubmitButton>
+        <ClientSaveButton
+          units={bus.map((b) => ({ id: b.id, name: b.name }))}
+          currentUnit={client ? { id: client.businessUnitId, name: current?.name ?? "its unit" } : null}
+          askOnNew={bus.length > 1}
+          counts={counts}
+        >
+          {client ? "Save client" : "Add client"}
+        </ClientSaveButton>
       </div>
     </ActionForm>
   );
+}
+
+/** What moves with the client to another unit, for the warning before the move. */
+async function moveCounts(clientId: number): Promise<ClientMoveCounts> {
+  const [bids, openBids, vendorRegs, contacts, meetings, projects, tasks] = await Promise.all([
+    db.$count(schema.bids, eq(schema.bids.clientId, clientId)),
+    db.$count(schema.bids, and(eq(schema.bids.clientId, clientId), inArray(schema.bids.stage, OPEN_BID_STAGES))),
+    db.$count(schema.vendorRegistrations, eq(schema.vendorRegistrations.clientId, clientId)),
+    db.$count(schema.clientContacts, and(eq(schema.clientContacts.clientId, clientId), isNull(schema.clientContacts.deletedAt))),
+    db.$count(schema.meetings, eq(schema.meetings.clientId, clientId)),
+    db.$count(schema.clientProjects, eq(schema.clientProjects.clientId, clientId)),
+    db.$count(schema.tasks, eq(schema.tasks.clientId, clientId)),
+  ]);
+  return { bids, openBids, vendorRegs, contacts, meetings, projects, tasks };
 }
