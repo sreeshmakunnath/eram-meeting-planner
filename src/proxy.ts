@@ -15,5 +15,6 @@ export default withAuth(
 
 export const config = {
   // Public images (the logo) must load on the sign-in pages too; the phone-app files must load before sign-in.
-  matcher: ["/((?!login|forgot-password|set-password|api/auth|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)"],
+  // vendor-apply is the public vendor application form (its own private-link access, no sign-in).
+  matcher: ["/((?!login|forgot-password|set-password|vendor-apply|api/auth|api/vendor-apply|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|offline.html|.*\\.(?:png|jpg|jpeg|svg|webp|ico)$).*)"],
 };

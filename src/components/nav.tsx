@@ -7,19 +7,35 @@ import { Logo } from "./logo";
 
 type Item = { href: string; label: string; soon?: string; badge?: number };
 
-export function Sidebar({ name, role, unread: initialUnread = 0 }: { name: string; role: "SUPER_ADMIN" | "ADMIN" | "USER"; unread?: number }) {
+export function Sidebar({
+  name,
+  role,
+  unread: initialUnread = 0,
+  vendorApps: initialVendorApps = 0,
+}: {
+  name: string;
+  role: "SUPER_ADMIN" | "ADMIN" | "USER";
+  unread?: number;
+  /** Vendor applications waiting for me: new ones in my units (Admins) and open ones assigned to me. */
+  vendorApps?: number;
+}) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]); // close the phone menu after navigating
 
   // The layout isn't re-rendered between pages, so refresh the unread badge on each page change and every minute.
   const [unread, setUnread] = useState(initialUnread);
+  const [vendorApps, setVendorApps] = useState(initialVendorApps);
   useEffect(() => {
     let live = true;
     const load = () =>
       fetch("/api/notifications/unread", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => live && d && setUnread(d.count))
+        .then((d) => {
+          if (!live || !d) return;
+          setUnread(d.count);
+          setVendorApps(d.vendorApps ?? 0);
+        })
         .catch(() => {});
     load();
     const t = setInterval(load, 60_000);
@@ -33,6 +49,8 @@ export function Sidebar({ name, role, unread: initialUnread = 0 }: { name: strin
     { href: "/notifications", label: "Notifications", badge: unread },
     { href: "/clients", label: "Clients" },
     { href: "/bids", label: "Bids" },
+    { href: "/vendor-applications", label: "Vendor applications", badge: vendorApps },
+    { href: "/vendors", label: "Vendors" },
     { href: "/meetings", label: "Meetings" },
     { href: "/meetings/calendar", label: "Calendar" },
     { href: "/tasks", label: "Tasks" },

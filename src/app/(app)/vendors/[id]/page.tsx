@@ -1,0 +1,157 @@
+import Link from "next/link";
+import { and, eq, isNull } from "drizzle-orm";
+import { notFound } from "next/navigation";
+import { db, schema } from "@/db";
+import { ActionForm, SubmitButton } from "@/components/action-form";
+import { Badge, PageHeader, fmtDate, fmtDateTime } from "@/components/ui";
+import { setVendorStatus } from "@/lib/actions/vendor-applications";
+import { requireUser } from "@/lib/auth";
+import { countryName } from "@/lib/countries";
+import { canManageUnit, canSeeVendor, canSeeVendorApp } from "@/lib/vendor-app-access";
+import { legalFormLabel } from "@/lib/vendor-app-labels";
+import { isExpired, type VendorAppPayload } from "@/lib/vendor-app-validate";
+
+export const dynamic = "force-dynamic";
+
+export default async function VendorPage(props: { params: Promise<{ id: string }> }) {
+  const me = await requireUser();
+  const id = Number((await props.params).id);
+  const [row] = Number.isInteger(id)
+    ? await db
+        .select({ vendor: schema.vendors, app: schema.vendorApplications, unit: schema.businessUnits.name, approver: schema.users.fullName })
+        .from(schema.vendors)
+        .innerJoin(schema.vendorApplications, eq(schema.vendorApplications.id, schema.vendors.applicationId))
+        .innerJoin(schema.businessUnits, eq(schema.businessUnits.id, schema.vendors.businessUnitId))
+        .leftJoin(schema.users, eq(schema.users.id, schema.vendors.approvedById))
+        .where(eq(schema.vendors.id, id))
+    : [];
+  if (!row || !canSeeVendor(me, row.vendor)) notFound();
+  const { vendor: v, app } = row;
+  const p = (app.payload ?? {}) as VendorAppPayload;
+  const seeApp = canSeeVendorApp(me, app);
+  const [cats, docs] = await Promise.all([
+    db
+      .select({ name: schema.vendorCategories.name })
+      .from(schema.vendorAppCategories)
+      .innerJoin(schema.vendorCategories, eq(schema.vendorCategories.id, schema.vendorAppCategories.categoryId))
+      .where(eq(schema.vendorAppCategories.applicationId, app.id)),
+    seeApp
+      ? db
+          .select()
+          .from(schema.vendorAppDocuments)
+          .where(and(eq(schema.vendorAppDocuments.applicationId, app.id), isNull(schema.vendorAppDocuments.supersededById)))
+      : Promise.resolve([]),
+  ]);
+  const Row = ({ k, children }: { k: string; children: React.ReactNode }) => (
+    <>
+      <dt className="text-slate-500">{k}</dt>
+      <dd className="min-w-0 break-words">{children || <span className="text-slate-400">—</span>}</dd>
+    </>
+  );
+  const c = p.contacts;
+
+  return (
+    <div>
+      <PageHeader
+        title={v.legalName}
+        subtitle={`${v.code} · ${row.unit} · ${countryName(v.country)}`}
+        actions={
+          <>
+            {seeApp && (
+              <Link href={`/vendor-applications/${app.id}`} className="btn-secondary">
+                Application {app.reference}
+              </Link>
+            )}
+            <Link href="/vendors" className="btn-secondary">
+              All vendors
+            </Link>
+          </>
+        }
+      />
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="card p-5">
+          <h2 className="mb-3 font-semibold text-navy">Company</h2>
+          <dl className="grid grid-cols-[9rem_1fr] gap-y-1.5 text-sm">
+            <Row k="Status">
+              <Badge tone={v.status === "ACTIVE" ? "green" : "gray"}>{v.status === "ACTIVE" ? "Active" : "Inactive"}</Badge>
+            </Row>
+            <Row k="Legal form">{legalFormLabel(app.legalForm)}</Row>
+            <Row k="Registration no.">{v.registrationNumber}</Row>
+            <Row k="Registration expiry">{app.registrationExpiry && <span className={isExpired(app.registrationExpiry) ? "text-red-700" : ""}>{fmtDate(app.registrationExpiry)}</span>}</Row>
+            <Row k="Tax ID">{v.taxId}</Row>
+            <Row k="Categories">{cats.map((x) => x.name).join(", ")}</Row>
+            <Row k="Countries served">{(p.regionsServed ?? []).map(countryName).join(", ")}</Row>
+            <Row k="Website">
+              {app.website && (
+                <a href={app.website} target="_blank" rel="noreferrer noopener" className="link">
+                  {app.website}
+                </a>
+              )}
+            </Row>
+            <Row k="Approved">
+              {fmtDateTime(v.approvedAt)} by {row.approver}
+            </Row>
+          </dl>
+        </div>
+        <div className="card p-5">
+          <h2 className="mb-3 font-semibold text-navy">Contacts</h2>
+          <dl className="grid grid-cols-[6rem_1fr] gap-y-2 text-sm">
+            {[
+              ["Primary", c?.primary],
+              ["Finance", c?.finance],
+              ["Other", c?.additional],
+            ].map(([k, x]) =>
+              x && typeof x === "object" ? (
+                <Row key={k as string} k={k as string}>
+                  {x.name}
+                  {x.title ? `, ${x.title}` : ""}
+                  <div className="text-slate-600">
+                    {x.email && (
+                      <a href={`mailto:${x.email}`} className="link">
+                        {x.email}
+                      </a>
+                    )}
+                    {x.email && x.phone ? " · " : ""}
+                    {x.phone}
+                  </div>
+                </Row>
+              ) : null,
+            )}
+          </dl>
+          {canManageUnit(me, v.businessUnitId) && (
+            <ActionForm action={setVendorStatus.bind(null, v.id)} className="mt-5 flex items-end gap-2 border-t border-slate-100 pt-4">
+              <label className="flex-1">
+                <span className="label">Vendor status</span>
+                <select name="status" className="input" defaultValue={v.status}>
+                  <option value="ACTIVE">Active</option>
+                  <option value="INACTIVE">Inactive</option>
+                </select>
+              </label>
+              <SubmitButton variant="secondary">Save</SubmitButton>
+            </ActionForm>
+          )}
+        </div>
+        <div className="card p-5">
+          <h2 className="mb-3 font-semibold text-navy">Documents</h2>
+          {seeApp ? (
+            <ul className="divide-y divide-slate-100 text-sm">
+              {docs.map((d) => (
+                <li key={d.id} className="py-1.5">
+                  <a href={`/api/vendor-applications/doc/${d.id}`} target="_blank" rel="noreferrer" className="link">
+                    {d.label}
+                  </a>
+                  <div className="text-xs text-slate-500">
+                    {d.originalName}
+                    {d.expiresOn && <span className={isExpired(d.expiresOn) ? " font-medium text-red-700" : ""}> · expires {fmtDate(d.expiresOn)}</span>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-slate-500">Documents are open to the business unit's Admins.</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

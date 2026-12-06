@@ -23,6 +23,10 @@
   .glass .input { @apply border-white/30 bg-white/10 text-white placeholder-white/50 shadow-none focus:border-white/70 focus:bg-white/15 focus:ring-white/30; }
   .glass .link { @apply text-white underline-offset-2 hover:text-white; }
   .glass .btn-primary { @apply bg-white text-navy shadow-lg hover:bg-white/90; }
+
+  /* Public vendor form: in a row of fields, line the inputs up even when only some labels have a hint under them. */
+  .vendor-form .grid > label:has(> .label) { @apply flex flex-col; }
+  .vendor-form .grid > label:has(> .label) > :last-child { @apply mt-auto; }
 }
 
 @media print {

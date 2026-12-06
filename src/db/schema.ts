@@ -977,3 +977,287 @@ export const bidDocuments = pgTable(
   },
   (t) => [index("bid_documents_bid_idx").on(t.bidId)],
 );
+
+// =====================================================================
+// Vendor applications — outside suppliers registering with ERAM through the public form.
+// (Not the same as vendor_registrations above, which is ERAM registering with its clients.)
+// Country-neutral: anything a particular country asks for lives in the configuration tables, never in code.
+// =====================================================================
+export const vendorAppStatusEnum = pgEnum("vendor_app_status", ["DRAFT", "SUBMITTED", "UNDER_REVIEW", "INFO_REQUESTED", "APPROVED", "REJECTED"]);
+export const vendorDocRequirementEnum = pgEnum("vendor_doc_requirement", ["REQUIRED", "OPTIONAL", "IF_TAX_REGISTERED"]);
+export const vendorDocReviewEnum = pgEnum("vendor_doc_review", ["PENDING", "OK", "NEEDS_REPLACEMENT", "REJECTED"]);
+export const vendorCheckResultEnum = pgEnum("vendor_check_result", ["PASS", "FAIL", "NEEDS_INFO"]);
+export const vendorStatusEnum = pgEnum("vendor_status", ["ACTIVE", "INACTIVE"]);
+
+/** Supply categories a business unit buys; vendors pick at least one. */
+export const vendorCategories = pgTable(
+  "vendor_categories",
+  {
+    id: serial("id").primaryKey(),
+    businessUnitId: integer("business_unit_id")
+      .notNull()
+      .references(() => businessUnits.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 100 }).notNull(),
+    active: boolean("active").default(true).notNull(),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("vendor_categories_bu_name_idx").on(t.businessUnitId, sql`lower(${t.name})`)],
+);
+
+/**
+ * Which documents a vendor uploads. A row applies to a business unit (null = all), a country (ISO 3166-1 alpha-2,
+ * null = all) and a category (null = any). For each document type the most specific matching row decides;
+ * an inactive row hides that document type in its scope.
+ */
+export const vendorDocRequirements = pgTable(
+  "vendor_doc_requirements",
+  {
+    id: serial("id").primaryKey(),
+    businessUnitId: integer("business_unit_id").references(() => businessUnits.id, { onDelete: "cascade" }),
+    country: varchar("country", { length: 2 }),
+    categoryId: integer("category_id").references(() => vendorCategories.id, { onDelete: "cascade" }),
+    docTypeCode: varchar("doc_type_code", { length: 40 }).notNull(),
+    label: varchar("label", { length: 150 }).notNull(),
+    requirement: vendorDocRequirementEnum("requirement").default("OPTIONAL").notNull(),
+    hasExpiry: boolean("has_expiry").default(false).notNull(),
+    /** Several files allowed (e.g. certificates, other documents). */
+    multiple: boolean("multiple").default(false).notNull(),
+    helpText: varchar("help_text", { length: 300 }),
+    active: boolean("active").default(true).notNull(),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("vendor_doc_req_scope_idx").on(sql`coalesce(${t.businessUnitId}, 0)`, sql`coalesce(${t.country}, '')`, sql`coalesce(${t.categoryId}, 0)`, t.docTypeCode),
+  ],
+);
+
+/** Country format checks for the registration number or tax ID. Non-blocking ones only warn the reviewer. */
+export const vendorFieldValidators = pgTable(
+  "vendor_field_validators",
+  {
+    id: serial("id").primaryKey(),
+    country: varchar("country", { length: 2 }).notNull(),
+    field: varchar("field", { length: 30 }).notNull(), // registration_number | tax_id
+    pattern: varchar("pattern", { length: 200 }).notNull(), // regular expression, tested on the normalized value
+    blocking: boolean("blocking").default(false).notNull(),
+    message: varchar("message", { length: 200 }).notNull(),
+    active: boolean("active").default(true).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("vendor_field_validators_idx").on(t.country, t.field)],
+);
+
+/** One application from a vendor to one business unit. Kept unchanged after the decision as the record. */
+export const vendorApplications = pgTable(
+  "vendor_applications",
+  {
+    id: serial("id").primaryKey(),
+    /** VA-2026-00001, set on submission. */
+    reference: varchar("reference", { length: 20 }).unique(),
+    businessUnitId: integer("business_unit_id")
+      .notNull()
+      .references(() => businessUnits.id),
+    status: vendorAppStatusEnum("status").default("DRAFT").notNull(),
+    assignedToId: integer("assigned_to_id").references(() => users.id, { onDelete: "set null" }),
+    /** Bumped on every staff change so two people acting at once can't both win. */
+    version: integer("version").default(0).notNull(),
+    /** Highest wizard step saved (1-6). */
+    stepsDone: integer("steps_done").default(0).notNull(),
+    // Company
+    legalName: varchar("legal_name", { length: 200 }).notNull(),
+    legalNameLocal: varchar("legal_name_local", { length: 200 }),
+    tradingName: varchar("trading_name", { length: 200 }),
+    country: varchar("country", { length: 2 }).notNull(),
+    legalForm: varchar("legal_form", { length: 40 }),
+    registrationNumber: varchar("registration_number", { length: 40 }),
+    /** Upper case, letters and digits only: what duplicate checks compare. */
+    registrationNumberNorm: varchar("registration_number_norm", { length: 40 }),
+    registrationIssued: date("registration_issued", { mode: "string" }),
+    registrationExpiry: date("registration_expiry", { mode: "string" }),
+    yearEstablished: integer("year_established"),
+    employeesBand: varchar("employees_band", { length: 20 }),
+    website: varchar("website", { length: 300 }),
+    primaryEmail: varchar("primary_email", { length: 150 }).notNull(),
+    // Tax and bank
+    taxRegistered: boolean("tax_registered"),
+    taxId: varchar("tax_id", { length: 40 }),
+    taxIdNorm: varchar("tax_id_norm", { length: 40 }),
+    taxCertExpiry: date("tax_cert_expiry", { mode: "string" }),
+    bankName: varchar("bank_name", { length: 150 }),
+    bankCountry: varchar("bank_country", { length: 2 }),
+    accountHolder: varchar("account_holder", { length: 200 }),
+    /** Account number or IBAN, encrypted (AES-256-GCM, CREDENTIALS_KEY). Lists show only the last 4. */
+    bankAccountEnc: text("bank_account_enc"),
+    bankAccountLast4: varchar("bank_account_last4", { length: 4 }),
+    // Keyed one-way fingerprint of the account (see bankFingerprint): spots the same account on two applications without decrypting.
+    bankAccountFp: varchar("bank_account_fp", { length: 64 }),
+    bankAccountIsIban: boolean("bank_account_is_iban"),
+    bankSwift: varchar("bank_swift", { length: 11 }),
+    bankLocalCode: varchar("bank_local_code", { length: 30 }),
+    currency: varchar("currency", { length: 3 }),
+    paymentTerms: varchar("payment_terms", { length: 100 }),
+    /** Everything else from the form (addresses, contacts, coverage, certifications); see VendorAppPayload. */
+    payload: jsonb("payload").$type<Record<string, unknown>>().default({}).notNull(),
+    schemaVersion: integer("schema_version").default(1).notNull(),
+    /** { version, acceptedAt, ip } once the declarations are accepted. */
+    declarations: jsonb("declarations").$type<{ version: string; acceptedAt: string; ip: string | null } | null>(),
+    // Vendor access (no account): a random token, only its SHA-256 is kept
+    draftTokenHash: varchar("draft_token_hash", { length: 64 }),
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+    createdIp: varchar("created_ip", { length: 64 }),
+    /** What the reviewer asked the vendor to fix: { sections, docTypes, message, requestedAt, requestedById }. */
+    infoRequest: jsonb("info_request").$type<{ sections: string[]; docTypes: string[]; message: string; requestedAt: string; requestedById: number } | null>(),
+    // Evaluation
+    recommendation: varchar("recommendation", { length: 20 }), // APPROVE | REJECT | REQUEST_INFO
+    recommendationNote: text("recommendation_note"),
+    recommendedById: integer("recommended_by_id").references(() => users.id, { onDelete: "set null" }),
+    recommendedAt: timestamp("recommended_at", { withTimezone: true }),
+    // Lifecycle
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    statusChangedAt: timestamp("status_changed_at", { withTimezone: true }).defaultNow().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decidedById: integer("decided_by_id").references(() => users.id, { onDelete: "set null" }),
+    decisionNote: text("decision_note"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("vendor_apps_bu_status_idx").on(t.businessUnitId, t.status, t.submittedAt),
+    index("vendor_apps_assignee_idx").on(t.assignedToId, t.status),
+    index("vendor_apps_country_idx").on(t.country, t.status),
+    index("vendor_apps_reg_idx").on(t.country, t.registrationNumberNorm),
+    index("vendor_apps_tax_idx").on(t.country, t.taxIdNorm),
+    index("vendor_apps_bank_fp_idx").on(t.bankAccountFp),
+    index("vendor_apps_email_idx").on(t.primaryEmail),
+    index("vendor_apps_ip_idx").on(t.createdIp, t.createdAt),
+    uniqueIndex("vendor_apps_token_idx").on(t.draftTokenHash),
+  ],
+);
+
+export const vendorAppCategories = pgTable(
+  "vendor_app_categories",
+  {
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => vendorApplications.id, { onDelete: "cascade" }),
+    categoryId: integer("category_id")
+      .notNull()
+      .references(() => vendorCategories.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.applicationId, t.categoryId] }), index("vendor_app_categories_cat_idx").on(t.categoryId)],
+);
+
+/** Uploaded files. A replaced file stays (superseded_by points at the new one) so reviewers see the history. */
+export const vendorAppDocuments = pgTable(
+  "vendor_app_documents",
+  {
+    id: serial("id").primaryKey(),
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => vendorApplications.id, { onDelete: "cascade" }),
+    requirementId: integer("requirement_id").references(() => vendorDocRequirements.id, { onDelete: "set null" }),
+    docTypeCode: varchar("doc_type_code", { length: 40 }).notNull(),
+    /** The label the vendor saw, kept in case the configuration changes later. */
+    label: varchar("label", { length: 150 }).notNull(),
+    storageKey: varchar("storage_key", { length: 300 }).notNull().unique(),
+    originalName: varchar("original_name", { length: 255 }).notNull(),
+    mimeType: varchar("mime_type", { length: 100 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: varchar("sha256", { length: 64 }).notNull(),
+    issuedOn: date("issued_on", { mode: "string" }),
+    expiresOn: date("expires_on", { mode: "string" }),
+    reviewStatus: vendorDocReviewEnum("review_status").default("PENDING").notNull(),
+    reviewerNote: text("reviewer_note"),
+    reviewedById: integer("reviewed_by_id").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    supersededById: integer("superseded_by_id").references((): AnyPgColumn => vendorAppDocuments.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("vendor_app_docs_app_idx").on(t.applicationId)],
+);
+
+/** Assignment history; the current assignee is also on the application. */
+export const vendorAppAssignments = pgTable(
+  "vendor_app_assignments",
+  {
+    id: serial("id").primaryKey(),
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => vendorApplications.id, { onDelete: "cascade" }),
+    assignedToId: integer("assigned_to_id")
+      .notNull()
+      .references(() => users.id),
+    assignedById: integer("assigned_by_id").references(() => users.id, { onDelete: "set null" }),
+    assignedAt: createdAt(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [index("vendor_app_assign_app_idx").on(t.applicationId)],
+);
+
+/** The evaluator's result per section (company, contacts, categories, tax_bank, documents). */
+export const vendorAppChecks = pgTable(
+  "vendor_app_checks",
+  {
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => vendorApplications.id, { onDelete: "cascade" }),
+    section: varchar("section", { length: 20 }).notNull(),
+    result: vendorCheckResultEnum("result").notNull(),
+    note: text("note"),
+    checkedById: integer("checked_by_id").references(() => users.id, { onDelete: "set null" }),
+    checkedAt: timestamp("checked_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.applicationId, t.section] })],
+);
+
+/** Internal comments (never shown to the vendor). */
+export const vendorAppComments = pgTable(
+  "vendor_app_comments",
+  {
+    id: serial("id").primaryKey(),
+    applicationId: integer("application_id")
+      .notNull()
+      .references(() => vendorApplications.id, { onDelete: "cascade" }),
+    authorId: integer("author_id").references(() => users.id, { onDelete: "set null" }),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("vendor_app_comments_app_idx").on(t.applicationId)],
+);
+
+/** Approved vendors: created from an application, which stays as the history. */
+export const vendors = pgTable(
+  "vendors",
+  {
+    id: serial("id").primaryKey(),
+    /** V-<BU code>-00001 */
+    code: varchar("code", { length: 20 }).notNull().unique(),
+    applicationId: integer("application_id")
+      .notNull()
+      .unique()
+      .references(() => vendorApplications.id),
+    businessUnitId: integer("business_unit_id")
+      .notNull()
+      .references(() => businessUnits.id),
+    legalName: varchar("legal_name", { length: 200 }).notNull(),
+    country: varchar("country", { length: 2 }).notNull(),
+    registrationNumber: varchar("registration_number", { length: 40 }),
+    taxId: varchar("tax_id", { length: 40 }),
+    contactName: varchar("contact_name", { length: 100 }),
+    contactEmail: varchar("contact_email", { length: 150 }).notNull(),
+    contactPhone: varchar("contact_phone", { length: 30 }),
+    status: vendorStatusEnum("status").default("ACTIVE").notNull(),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull(),
+    approvedById: integer("approved_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("vendors_bu_idx").on(t.businessUnitId, t.status), index("vendors_country_idx").on(t.country)],
+);
+
+export type VendorApplication = typeof vendorApplications.$inferSelect;
+export type VendorAppDocument = typeof vendorAppDocuments.$inferSelect;
+export type VendorDocRequirement = typeof vendorDocRequirements.$inferSelect;

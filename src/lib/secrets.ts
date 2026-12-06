@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { FormError } from "@/lib/form";
 
 /**
@@ -26,4 +26,13 @@ export function decryptSecret(stored: string) {
   const decipher = createDecipheriv("aes-256-gcm", key(), iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
+}
+
+/**
+ * Keyed one-way fingerprint of a secret, for spotting the same value twice (e.g. one bank account on two
+ * vendor applications) without decrypting anything. Keyed with CREDENTIALS_KEY, so the fingerprint can't be
+ * reversed by trying likely account numbers without the key.
+ */
+export function fingerprintSecret(purpose: string, value: string) {
+  return createHmac("sha256", key()).update(`${purpose}:${value}`).digest("hex");
 }

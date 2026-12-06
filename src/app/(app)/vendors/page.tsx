@@ -1,0 +1,137 @@
+import Link from "next/link";
+import { and, asc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { countActive, FilterBar, FilterField } from "@/components/filters";
+import { Badge, Empty, PageHeader, fmtDate } from "@/components/ui";
+import { isSuperAdmin, requireUser } from "@/lib/auth";
+import { vendorScope } from "@/lib/vendor-app-access";
+import { countryName } from "@/lib/countries";
+
+export const dynamic = "force-dynamic";
+
+type Search = { q?: string; bu?: string; category?: string; status?: string };
+
+export default async function VendorsPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const me = await requireUser();
+  const sp = await searchParams;
+  const v = schema.vendors;
+  const where: (SQL | undefined)[] = [vendorScope(me)];
+  if (sp.q?.trim()) {
+    const q = `%${sp.q.trim().replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    where.push(or(ilike(v.legalName, q), ilike(v.code, q), ilike(v.registrationNumber, q), ilike(v.contactEmail, q)));
+  }
+  if (Number(sp.bu) > 0) where.push(eq(v.businessUnitId, Number(sp.bu)));
+  const status = sp.status ?? "ACTIVE";
+  if (status === "ACTIVE" || status === "INACTIVE") where.push(eq(v.status, status));
+  const cat = Number(sp.category);
+  if (cat > 0)
+    where.push(inArray(v.applicationId, db.select({ id: schema.vendorAppCategories.applicationId }).from(schema.vendorAppCategories).where(eq(schema.vendorAppCategories.categoryId, cat))));
+
+  const unitIds = isSuperAdmin(me) ? undefined : me.buIds;
+  const [rows, units, cats] = await Promise.all([
+    db
+      .select({ vendor: v, unit: schema.businessUnits.name })
+      .from(v)
+      .innerJoin(schema.businessUnits, eq(schema.businessUnits.id, v.businessUnitId))
+      .where(and(...where))
+      .orderBy(asc(v.legalName))
+      .limit(1000),
+    db
+      .select({ id: schema.businessUnits.id, name: schema.businessUnits.name })
+      .from(schema.businessUnits)
+      .where(unitIds ? inArray(schema.businessUnits.id, unitIds.length ? unitIds : [0]) : undefined)
+      .orderBy(asc(schema.businessUnits.name)),
+    db
+      .select({ id: schema.vendorCategories.id, name: schema.vendorCategories.name, unit: schema.businessUnits.name })
+      .from(schema.vendorCategories)
+      .innerJoin(schema.businessUnits, eq(schema.businessUnits.id, schema.vendorCategories.businessUnitId))
+      .where(unitIds ? inArray(schema.vendorCategories.businessUnitId, unitIds.length ? unitIds : [0]) : undefined)
+      .orderBy(asc(schema.businessUnits.name), asc(schema.vendorCategories.sortOrder)),
+  ]);
+
+  return (
+    <div>
+      <PageHeader title="Vendors" subtitle="Suppliers approved through vendor applications." />
+      <FilterBar clearHref="/vendors" active={countActive(sp as Record<string, string | undefined>, ["q", "bu", "category", "status"], { status: "ACTIVE" })}>
+        <FilterField label="Search" size="lg">
+          <input name="q" defaultValue={sp.q ?? ""} className="input" placeholder="Name, code, registration no., email…" />
+        </FilterField>
+        {units.length > 1 && (
+          <FilterField label="Business unit">
+            <select name="bu" defaultValue={sp.bu ?? ""} className="input">
+              <option value="">All</option>
+              {units.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </FilterField>
+        )}
+        <FilterField label="Category">
+          <select name="category" defaultValue={sp.category ?? ""} className="input">
+            <option value="">Any</option>
+            {cats.map((c) => (
+              <option key={c.id} value={c.id}>
+                {units.length > 1 ? `${c.unit}: ` : ""}
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </FilterField>
+        <FilterField label="Status" size="sm">
+          <select name="status" defaultValue={status} className="input">
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+            <option value="ALL">All</option>
+          </select>
+        </FilterField>
+      </FilterBar>
+      <div className="card overflow-x-auto">
+        {rows.length ? (
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Code</th>
+                <th>Vendor</th>
+                <th>Country</th>
+                {units.length > 1 && <th>Business unit</th>}
+                <th>Contact</th>
+                <th>Approved</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map(({ vendor: x, unit }) => (
+                <tr key={x.id} className="hover:bg-slate-50">
+                  <td className="whitespace-nowrap font-mono text-xs">
+                    <Link href={`/vendors/${x.id}`} className="link">
+                      {x.code}
+                    </Link>
+                  </td>
+                  <td>
+                    <Link href={`/vendors/${x.id}`} className="font-medium text-slate-800 hover:underline">
+                      {x.legalName}
+                    </Link>
+                  </td>
+                  <td>{countryName(x.country)}</td>
+                  {units.length > 1 && <td>{unit}</td>}
+                  <td className="text-sm">
+                    {x.contactName}
+                    <div className="text-xs text-slate-500">{x.contactEmail}</div>
+                  </td>
+                  <td className="whitespace-nowrap">{fmtDate(x.approvedAt)}</td>
+                  <td>
+                    <Badge tone={x.status === "ACTIVE" ? "green" : "gray"}>{x.status === "ACTIVE" ? "Active" : "Inactive"}</Badge>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <Empty>No vendors yet.</Empty>
+        )}
+      </div>
+    </div>
+  );
+}
