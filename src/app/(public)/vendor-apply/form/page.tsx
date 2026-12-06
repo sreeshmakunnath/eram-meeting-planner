@@ -17,7 +17,7 @@ import {
   submitVendorApplication,
 } from "@/lib/actions/vendor-apply";
 import { COUNTRIES, CURRENCIES, countryName } from "@/lib/countries";
-import { usesBlob } from "@/lib/storage";
+import { blobMode } from "@/lib/storage";
 import {
   CERTIFICATIONS,
   DECLARATIONS,
@@ -416,7 +416,7 @@ async function DocumentsStep({ app }: { app: App }) {
   const openType = (code: string) => app.status === "DRAFT" || (!!req && (req.sections.includes("documents") || req.docTypes.includes(code)));
   const since = req ? new Date(req.requestedAt) : null;
   const removable = (createdAt: Date) => app.status === "DRAFT" || (!!since && createdAt > since);
-  const blob = usesBlob();
+  const blob = blobMode();
 
   const requiredDocs = needed.filter((d) => d.required);
   const hasValid = (code: string) => files.some((f) => f.docTypeCode === code && !isExpired(f.expiresOn));
@@ -477,7 +477,7 @@ async function DocumentsStep({ app }: { app: App }) {
                     </ul>
                   )}
                   {openType(d.docTypeCode) && (
-                    <DocUpload action={attachVendorDocument} docType={d.docTypeCode} hasExpiry={d.hasExpiry} folder={uploadFolder(app.id)} useBlob={blob} replace={!d.multiple && mine.length > 0} />
+                    <DocUpload action={attachVendorDocument} docType={d.docTypeCode} hasExpiry={d.hasExpiry} folder={uploadFolder(app.id)} blob={blob} replace={!d.multiple && mine.length > 0} />
                   )}
                 </div>
               </div>

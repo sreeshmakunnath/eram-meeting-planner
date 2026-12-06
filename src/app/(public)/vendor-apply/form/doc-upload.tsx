@@ -1,7 +1,7 @@
 "use client";
 // Uploads one file for a document type (straight to Vercel Blob, or to the app in local development), then
 // attaches it with its dates. The server checks the file's content again before accepting it.
-import { upload } from "@vercel/blob/client";
+import { upload, uploadPresigned } from "@vercel/blob/client";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import type { ActionState } from "@/components/action-form";
@@ -31,14 +31,15 @@ export function DocUpload({
   docType,
   hasExpiry,
   folder,
-  useBlob,
+  blob,
   replace,
 }: {
   action: (s: ActionState, fd: FormData) => Promise<ActionState>;
   docType: string;
   hasExpiry: boolean;
   folder: string;
-  useBlob: boolean;
+  /** How files reach Vercel Blob: a client token, a presigned URL, or (local development) through the app. */
+  blob: "token" | "oidc" | null;
   replace: boolean;
 }) {
   const [state, formAction] = useActionState(action, undefined);
@@ -67,8 +68,9 @@ export function DocUpload({
     setBusy(0);
     try {
       let key: string;
-      if (useBlob) {
-        const res = await upload(`${folder}/${randomName()}.${ext}`, f, {
+      if (blob) {
+        const send = blob === "oidc" ? uploadPresigned : upload;
+        const res = await send(`${folder}/${randomName()}.${ext}`, f, {
           access: "private",
           handleUploadUrl: "/api/vendor-apply/upload",
           contentType: MIME[ext],

@@ -1,5 +1,5 @@
 // File storage for uploaded documents.
-// With BLOB_READ_WRITE_TOKEN set, files live in a private Vercel Blob store. Without it (local development only),
+// With a Vercel Blob store connected, files live there (private). Without one (local development only),
 // they're kept under .data/files so the flow can be tried without a Blob store. Files are never linked to
 // directly: pages fetch them through app routes that check access first.
 import { createHash, randomBytes } from "node:crypto";
@@ -7,12 +7,19 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { del, get, list, put } from "@vercel/blob";
 
-export const usesBlob = () => !!process.env.BLOB_READ_WRITE_TOKEN;
+/**
+ * How the Blob store is reached. Older stores give the project a read-write token (BLOB_READ_WRITE_TOKEN);
+ * newer ones give only BLOB_STORE_ID, and the SDK signs in with the deployment's own identity (Vercel OIDC).
+ * Server calls (put/get/del/list) work the same either way; browser uploads differ (see the upload route).
+ */
+export type BlobMode = "token" | "oidc";
+export const blobMode = (): BlobMode | null => (process.env.BLOB_READ_WRITE_TOKEN ? "token" : process.env.BLOB_STORE_ID ? "oidc" : null);
+export const usesBlob = () => blobMode() !== null;
 
 const LOCAL_ROOT = path.join(process.cwd(), ".data", "files");
 
 function localPath(key: string) {
-  if (process.env.NODE_ENV === "production") throw new Error("File storage isn't set up: BLOB_READ_WRITE_TOKEN is missing.");
+  if (process.env.NODE_ENV === "production") throw new Error("File storage isn't set up: connect a Vercel Blob store to this environment.");
   // Keys are made by newKey(); refuse anything that could step outside the folder.
   if (!/^[a-z0-9/_.-]+$/i.test(key) || key.includes("..")) throw new Error("Bad file key");
   return path.join(LOCAL_ROOT, key);
