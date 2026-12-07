@@ -132,7 +132,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
   return (
     <>
       <PageHeader
-        title="Vendor registrations"
+        title="Client vendor registrations"
         subtitle="Where ERAM stands as a registered vendor with each client"
         actions={
           <>
@@ -150,7 +150,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
                 Import
               </Link>
             )}
-            <PdfButton title="Vendor registrations" />
+            <PdfButton title="Client vendor registrations" />
           </>
         }
       />
@@ -250,7 +250,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
       <div className="card overflow-x-auto">
         {shown.length === 0 ? (
           <Empty>
-            No {status === "OPEN" ? "pending " : ""}vendor registrations
+            No {status === "OPEN" ? "pending " : ""}client vendor registrations
             {status && status !== "OPEN" ? ` with status ${VENDOR_REG_LABEL[status as VendorRegStatus]}` : ""}
             {stage ? ` (${VENDOR_REG_STAGES.find((g) => g.key === stage)!.label.toLowerCase()})` : ""}
             {scopeWord}

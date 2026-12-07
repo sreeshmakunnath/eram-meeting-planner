@@ -95,7 +95,7 @@ export function VendorImportForm({ action }: { action: (s: VendorImportResult | 
             )
           ) : (
             <Link href="/reports/vendor-registrations" className="link">
-              Open the vendor registrations report →
+              Open the client vendor registrations report →
             </Link>
           )}
         </div>

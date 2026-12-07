@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -10,6 +10,7 @@ import { countryName } from "@/lib/countries";
 import { canManageUnit, canSeeVendor, canSeeVendorApp } from "@/lib/vendor-app-access";
 import { legalFormLabel } from "@/lib/vendor-app-labels";
 import { isExpired, type VendorAppPayload } from "@/lib/vendor-app-validate";
+import { canMailVendors, mailingScope } from "@/lib/vendor-mailing";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,16 @@ export default async function VendorPage(props: { params: Promise<{ id: string }
           .where(and(eq(schema.vendorAppDocuments.applicationId, app.id), isNull(schema.vendorAppDocuments.supersededById)))
       : Promise.resolve([]),
   ]);
+  // Bulk emails this vendor received (Admins), newest first.
+  const mails = canMailVendors(me)
+    ? await db
+        .select({ id: schema.vendorMailings.id, subject: schema.vendorMailings.subject, createdAt: schema.vendorMailings.createdAt, status: schema.vendorMailingRecipients.status })
+        .from(schema.vendorMailingRecipients)
+        .innerJoin(schema.vendorMailings, eq(schema.vendorMailings.id, schema.vendorMailingRecipients.mailingId))
+        .where(and(eq(schema.vendorMailingRecipients.vendorId, v.id), mailingScope(me)))
+        .orderBy(desc(schema.vendorMailings.createdAt))
+        .limit(10)
+    : [];
   const Row = ({ k, children }: { k: string; children: React.ReactNode }) => (
     <>
       <dt className="text-slate-500">{k}</dt>
@@ -151,6 +162,34 @@ export default async function VendorPage(props: { params: Promise<{ id: string }
             <p className="text-sm text-slate-500">Documents are open to the business unit's Admins.</p>
           )}
         </div>
+        {canMailVendors(me) && (
+          <div className="card p-5 lg:col-span-3">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="font-semibold text-navy">Emails sent</h2>
+              {v.status === "ACTIVE" && canManageUnit(me, v.businessUnitId) && (
+                <Link href={`/vendors/email?v=${v.id}`} className="btn-secondary">
+                  Email this vendor
+                </Link>
+              )}
+            </div>
+            {mails.length ? (
+              <ul className="divide-y divide-slate-100 text-sm">
+                {mails.map((x) => (
+                  <li key={x.id} className="flex items-center justify-between gap-3 py-1.5">
+                    <Link href={`/vendors/emails/${x.id}`} className="link truncate">
+                      {x.subject}
+                    </Link>
+                    <span className="shrink-0 text-xs text-slate-500">
+                      {fmtDateTime(x.createdAt)} · {x.status === "SENT" ? "sent" : x.status === "FAILED" ? "failed" : "sending"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-slate-500">No bulk emails sent to this vendor yet.</p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -1258,6 +1258,46 @@ export const vendors = pgTable(
   (t) => [index("vendors_bu_idx").on(t.businessUnitId, t.status), index("vendors_country_idx").on(t.country)],
 );
 
+// ---------- emails to approved vendors (bulk "requirement" mails) ----------
+
+export const vendorMailingRecipientStatusEnum = pgEnum("vendor_mailing_recipient_status", ["PENDING", "SENT", "FAILED"]);
+
+/** One bulk email: what was sent, by whom, with which attachments (files kept in storage). */
+export const vendorMailings = pgTable(
+  "vendor_mailings",
+  {
+    id: serial("id").primaryKey(),
+    subject: varchar("subject", { length: 200 }).notNull(),
+    message: text("message").notNull(),
+    /** [{ key, name, mime, size }] in storage under vendor-mailings/<id>/ */
+    attachments: jsonb("attachments").$type<{ key: string; name: string; mime: string; size: number }[]>().default([]).notNull(),
+    sentById: integer("sent_by_id").references(() => users.id, { onDelete: "set null" }),
+    /** The sender's address at the time: vendors' replies go here. */
+    replyTo: varchar("reply_to", { length: 150 }).notNull(),
+    recipientCount: integer("recipient_count").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("vendor_mailings_sender_idx").on(t.sentById, t.createdAt)],
+);
+
+/** One row per vendor in a mailing, with its delivery result. */
+export const vendorMailingRecipients = pgTable(
+  "vendor_mailing_recipients",
+  {
+    mailingId: integer("mailing_id")
+      .notNull()
+      .references(() => vendorMailings.id, { onDelete: "cascade" }),
+    vendorId: integer("vendor_id")
+      .notNull()
+      .references(() => vendors.id, { onDelete: "cascade" }),
+    email: varchar("email", { length: 150 }).notNull(),
+    status: vendorMailingRecipientStatusEnum("status").default("PENDING").notNull(),
+    error: varchar("error", { length: 300 }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.mailingId, t.vendorId] }), index("vendor_mailing_recipients_vendor_idx").on(t.vendorId)],
+);
+
 export type VendorApplication = typeof vendorApplications.$inferSelect;
 export type VendorAppDocument = typeof vendorAppDocuments.$inferSelect;
 export type VendorDocRequirement = typeof vendorDocRequirements.$inferSelect;

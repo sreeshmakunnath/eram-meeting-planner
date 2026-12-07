@@ -9,8 +9,8 @@ export default async function VendorImportPage() {
   return (
     <>
       <PageHeader
-        title="Import vendor registrations"
-        subtitle="Add or update vendor registrations from an Excel sheet."
+        title="Import client vendor registrations"
+        subtitle="Add or update client vendor registrations from an Excel sheet."
         actions={
           <Link href="/reports/vendor-registrations" className="btn-secondary">
             Back to the report

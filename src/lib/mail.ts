@@ -54,23 +54,30 @@ export function button(href: string, label: string) {
 export const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** Sends an email. Without SMTP_HOST (local dev) the message is printed to the server console instead. */
+/**
+ * Sends an email. Without SMTP_HOST (local dev) the message is printed to the server console instead.
+ * Returns whether it went out (or was printed); a failure is logged, never thrown.
+ */
 export async function sendMail(
   to: string | string[],
   subject: string,
   title: string,
   bodyHtml: string,
-  opts: { ics?: { method: "REQUEST" | "CANCEL"; content: string } } = {},
-) {
-  if (!([to].flat().filter(Boolean).length)) return;
+  opts: {
+    ics?: { method: "REQUEST" | "CANCEL"; content: string };
+    replyTo?: string;
+    files?: { filename: string; content: Buffer; contentType: string }[];
+  } = {},
+): Promise<boolean> {
+  if (!([to].flat().filter(Boolean).length)) return false;
   const t = transport();
   const logoPng = t ? logoFile() : null;
   const html = layout(title, bodyHtml, !!logoPng);
   if (!t) {
     const links = [...bodyHtml.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
     const text = bodyHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    console.log(`\n--- EMAIL (SMTP not configured) ---\nTo: ${[to].flat().join(", ")}\nSubject: ${subject}\n${text}${links.length ? `\nLinks: ${links.join(" ")}` : ""}${opts.ics ? `\nCalendar invite attached (${opts.ics.method})` : ""}\n---\n`);
-    return;
+    console.log(`\n--- EMAIL (SMTP not configured) ---\nTo: ${[to].flat().join(", ")}\nSubject: ${subject}\n${text}${links.length ? `\nLinks: ${links.join(" ")}` : ""}${opts.ics ? `\nCalendar invite attached (${opts.ics.method})` : ""}${opts.replyTo ? `\nReply-To: ${opts.replyTo}` : ""}${opts.files?.length ? `\nAttachments: ${opts.files.map((f) => `${f.filename} (${Math.ceil(f.content.length / 1024)} KB)`).join(", ")}` : ""}\n---\n`);
+    return true;
   }
   try {
     await t.sendMail({
@@ -78,12 +85,18 @@ export async function sendMail(
       to,
       subject,
       html,
-      attachments: logoPng ? [{ filename: "eram-logo.png", content: logoPng, cid: LOGO_CID, contentDisposition: "inline" }] : undefined,
+      replyTo: opts.replyTo,
+      attachments: [
+        ...(logoPng ? [{ filename: "eram-logo.png", content: logoPng, cid: LOGO_CID, contentDisposition: "inline" as const }] : []),
+        ...(opts.files ?? []).map((f) => ({ filename: f.filename, content: f.content, contentType: f.contentType })),
+      ],
       icalEvent: opts.ics ? { method: opts.ics.method, filename: "invite.ics", content: opts.ics.content } : undefined,
     });
+    return true;
   } catch (e) {
     // A failed email should not fail the user's action; it is logged for follow-up.
     console.error("sendMail failed", subject, e);
+    return false;
   }
 }
 

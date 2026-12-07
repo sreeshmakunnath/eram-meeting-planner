@@ -5,11 +5,13 @@ import { countActive, FilterBar, FilterField } from "@/components/filters";
 import { Badge, Empty, PageHeader, fmtDate } from "@/components/ui";
 import { isSuperAdmin, requireUser } from "@/lib/auth";
 import { vendorScope } from "@/lib/vendor-app-access";
+import { MAILING_MAX_RECIPIENTS, canMailVendors } from "@/lib/vendor-mailing";
+import { EmailSelected, PICK_FORM, SelectAll } from "./pick";
 import { countryName } from "@/lib/countries";
 
 export const dynamic = "force-dynamic";
 
-type Search = { q?: string; bu?: string; category?: string; status?: string };
+type Search = { q?: string; bu?: string; category?: string; status?: string; country?: string };
 
 export default async function VendorsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const me = await requireUser();
@@ -21,6 +23,7 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
     where.push(or(ilike(v.legalName, q), ilike(v.code, q), ilike(v.registrationNumber, q), ilike(v.contactEmail, q)));
   }
   if (Number(sp.bu) > 0) where.push(eq(v.businessUnitId, Number(sp.bu)));
+  if (/^[A-Z]{2}$/.test(sp.country ?? "")) where.push(eq(v.country, sp.country!));
   const status = sp.status ?? "ACTIVE";
   if (status === "ACTIVE" || status === "INACTIVE") where.push(eq(v.status, status));
   const cat = Number(sp.category);
@@ -28,6 +31,9 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
     where.push(inArray(v.applicationId, db.select({ id: schema.vendorAppCategories.applicationId }).from(schema.vendorAppCategories).where(eq(schema.vendorAppCategories.categoryId, cat))));
 
   const unitIds = isSuperAdmin(me) ? undefined : me.buIds;
+  // Admins email active vendors of their own units (Super Admins: all).
+  const canMail = canMailVendors(me);
+  const mailable = (x: { status: string; businessUnitId: number }) => canMail && x.status === "ACTIVE" && (isSuperAdmin(me) || me.buIds.includes(x.businessUnitId));
   const [rows, units, cats] = await Promise.all([
     db
       .select({ vendor: v, unit: schema.businessUnits.name })
@@ -51,8 +57,26 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div>
-      <PageHeader title="Vendors" subtitle="Suppliers approved through vendor applications." />
-      <FilterBar clearHref="/vendors" active={countActive(sp as Record<string, string | undefined>, ["q", "bu", "category", "status"], { status: "ACTIVE" })}>
+      <PageHeader
+        title="Vendors"
+        subtitle={`Suppliers approved through vendor applications.${sp.country ? ` Country: ${countryName(sp.country)}.` : ""}`}
+        actions={
+          canMail ? (
+            <div className="flex items-center gap-3">
+              <Link href="/vendors/dashboard" className="btn-secondary">
+                Dashboard
+              </Link>
+              <Link href="/vendors/emails" className="btn-secondary">
+                Sent emails
+              </Link>
+              <EmailSelected max={MAILING_MAX_RECIPIENTS} />
+            </div>
+          ) : undefined
+        }
+      />
+      {canMail && <form id={PICK_FORM} action="/vendors/email" method="get" />}
+      <FilterBar clearHref="/vendors" active={countActive(sp as Record<string, string | undefined>, ["q", "bu", "category", "status", "country"], { status: "ACTIVE" })}>
+        {sp.country && <input type="hidden" name="country" value={sp.country} />}
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={sp.q ?? ""} className="input" placeholder="Name, code, registration no., email…" />
         </FilterField>
@@ -92,6 +116,11 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
           <table className="table">
             <thead>
               <tr>
+                {canMail && (
+                  <th className="w-8">
+                    <SelectAll />
+                  </th>
+                )}
                 <th>Code</th>
                 <th>Vendor</th>
                 <th>Country</th>
@@ -103,7 +132,10 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map(({ vendor: x, unit }) => (
-                <tr key={x.id} className="hover:bg-slate-50">
+                <tr key={x.id} className="hover:bg-slate-50 has-[:checked]:bg-brand-50">
+                  {canMail && (
+                    <td>{mailable(x) && <input type="checkbox" name="v" value={x.id} form={PICK_FORM} aria-label={`Select ${x.legalName}`} />}</td>
+                  )}
                   <td className="whitespace-nowrap font-mono text-xs">
                     <Link href={`/vendors/${x.id}`} className="link">
                       {x.code}

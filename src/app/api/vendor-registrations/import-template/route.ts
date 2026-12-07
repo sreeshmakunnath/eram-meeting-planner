@@ -25,7 +25,7 @@ export async function GET() {
   };
 
   const buf = await buildImportTemplate({
-    sheet: "Vendor registrations",
+    sheet: "Client vendor registrations",
     columns: VENDOR_IMPORT_COLUMNS.map((col) => ({ header: col.header, width: col.width, help: col.help, required: col.header.endsWith("*"), list: lists[col.key] })),
     howTo: [
       "How to fill the vendor registration import sheet",

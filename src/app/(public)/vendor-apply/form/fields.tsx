@@ -26,7 +26,7 @@ export function PhoneInput({ name, value, country, required }: { name: string; v
           </option>
         ))}
       </select>
-      <input name={name} type="tel" className="input" defaultValue={value ?? ""} required={required} maxLength={25} placeholder="Number" autoComplete="tel" />
+      <input name={name} type="tel" className="input min-w-0 flex-1" defaultValue={value ?? ""} required={required} maxLength={25} placeholder="Number" autoComplete="tel" />
     </div>
   );
 }
@@ -73,7 +73,7 @@ export function AddressFields({ prefix, value, country }: { prefix: string; valu
 
 export function PersonFields({ prefix, value, country, required, withTitle }: { prefix: string; value?: Person | null; country: string; required?: boolean; withTitle?: boolean }) {
   return (
-    <div className={`grid gap-3 ${withTitle ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
+    <div className="grid gap-3 md:grid-cols-2">
       <label>
         <Label>Full name{required ? " *" : ""}</Label>
         <input name={`${prefix}Name`} className="input" defaultValue={value?.name ?? ""} required={required} maxLength={100} />

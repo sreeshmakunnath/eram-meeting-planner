@@ -191,7 +191,7 @@ async function MyWork({ me }: { me: SessionUser }) {
         <section className="card mb-4 px-4 py-3">
           <div className="mb-2 flex items-center justify-between gap-3">
             <h3 className="font-semibold text-navy">
-              Vendor registrations pending with me <span className="ml-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs">{vendorPending.length}</span>
+              Client vendor registrations pending with me <span className="ml-1 rounded-full bg-brand-50 px-2 py-0.5 text-xs">{vendorPending.length}</span>
             </h3>
             <Link href="/reports/vendor-registrations?scope=mine&status=OPEN" className="link text-sm">
               All mine →
@@ -491,13 +491,13 @@ async function OrgOverview({ me, bu }: { me: SessionUser; bu?: string }) {
         </section>
         <section className="card p-4 lg:col-span-12 xl:col-span-4">
           <div className="mb-3 flex items-baseline justify-between">
-            <h3 className="font-semibold text-navy">Vendor registrations</h3>
+            <h3 className="font-semibold text-navy">Client vendor registrations</h3>
             <Link href={q("/reports/vendor-registrations")} className="link text-xs">
               Full report →
             </Link>
           </div>
           {vendor.total === 0 ? (
-            <p className="text-sm text-slate-500">No vendor registrations{unit ? ` in ${unit.name}` : ""} yet.</p>
+            <p className="text-sm text-slate-500">No client vendor registrations{unit ? ` in ${unit.name}` : ""} yet.</p>
           ) : (
             <Donut
               total={vendor.total}
