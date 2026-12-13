@@ -49,6 +49,8 @@ export const businessUnits = pgTable("business_units", {
   /** Short code (e.g. ENG) used in client codes; set by the Super Admin. */
   code: varchar("code", { length: 6 }).notNull().unique(),
   active: boolean("active").default(true).notNull(),
+  /** Listed on the public vendor registration portal. Off for a new unit until its Admins switch it on. */
+  acceptsVendorApps: boolean("accepts_vendor_apps").default(false).notNull(),
   createdAt: createdAt(),
 });
 

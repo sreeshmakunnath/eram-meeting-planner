@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { SubmitButton } from "@/components/action-form";
 import { PublicForm } from "@/components/public-form";
@@ -29,7 +29,11 @@ const NEED: { icon: IconName; text: string }[] = [
 export default async function VendorApplyStart({ searchParams }: { searchParams: Promise<{ expired?: string }> }) {
   const sp = await searchParams;
   const [units, current, globalDocs] = await Promise.all([
-    db.select({ id: schema.businessUnits.id, name: schema.businessUnits.name }).from(schema.businessUnits).where(eq(schema.businessUnits.active, true)).orderBy(asc(schema.businessUnits.name)),
+    db
+      .select({ id: schema.businessUnits.id, name: schema.businessUnits.name })
+      .from(schema.businessUnits)
+      .where(and(eq(schema.businessUnits.active, true), eq(schema.businessUnits.acceptsVendorApps, true)))
+      .orderBy(asc(schema.businessUnits.name)),
     currentVendorApp(),
     // Documents that apply everywhere (no unit, country or category rules): a preview of what's usually asked for.
     resolveDocs(0, "", [], true),
@@ -42,11 +46,20 @@ export default async function VendorApplyStart({ searchParams }: { searchParams:
   const usualDocs = globalDocs.filter((d) => d.requirement !== "OPTIONAL");
 
   const faq: { q: string; a: React.ReactNode }[] = [
-    { q: "How long does it take?", a: "Filling in the application takes about 15 minutes if you have your documents ready. Our review usually takes a few working days; we'll email you if we need anything." },
-    { q: "Can I save and come back later?", a: "Yes. Every step is saved when you continue. Use the link we email you to pick up where you left off, on any device, for 30 days." },
+    {
+      q: "How long does it take?",
+      a: "Filling in the application takes about 15 minutes if you have your documents ready. Our review usually takes a few working days; we'll email you if we need anything.",
+    },
+    {
+      q: "Can I save and come back later?",
+      a: "Yes. Every step is saved when you continue. Use the link we email you to pick up where you left off, on any device, for 30 days.",
+    },
     { q: "Which file types can I upload?", a: "PDF, JPG or PNG, up to 10 MB per file. Scans and phone photos are fine as long as they're clear and complete." },
     { q: "Can I apply to more than one business unit?", a: "Yes. Send a separate application to each business unit you'd like to supply." },
-    { q: "Is my information safe?", a: "Your details are used only to evaluate and manage your company as a supplier. Bank account numbers are stored encrypted and only shown to the reviewers who need them." },
+    {
+      q: "Is my information safe?",
+      a: "Your details are used only to evaluate and manage your company as a supplier. Bank account numbers are stored encrypted and only shown to the reviewers who need them.",
+    },
     {
       q: "Who can I contact with questions?",
       a: help ? (
@@ -76,7 +89,8 @@ export default async function VendorApplyStart({ searchParams }: { searchParams:
             </span>
             <h1 className="mt-4 text-3xl font-bold leading-tight md:text-5xl">Partner with ERAM</h1>
             <p className="mt-4 max-w-xl text-base text-white/85 md:text-lg">
-              Register your company as a supplier to ERAM&apos;s business units. Tell us what you offer, share your documents, and our team will take it from there.
+              Register your company as a supplier to ERAM&apos;s business units. Tell us what you offer, share your documents, and our team will take it from
+              there.
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <a href="#apply" className="btn bg-white px-5 py-2.5 text-navy shadow-lg hover:bg-white/90">
@@ -110,7 +124,9 @@ export default async function VendorApplyStart({ searchParams }: { searchParams:
             <li key={h.title} className="card flex gap-3 p-4 shadow-md">
               <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand">
                 <Icon name={h.icon} />
-                <span className="absolute -end-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-navy text-[11px] font-bold text-white">{i + 1}</span>
+                <span className="absolute -end-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-navy text-[11px] font-bold text-white">
+                  {i + 1}
+                </span>
               </span>
               <div>
                 <div className="font-semibold text-navy">{h.title}</div>
@@ -124,68 +140,85 @@ export default async function VendorApplyStart({ searchParams }: { searchParams:
       <Container className="mt-8 grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section id="apply" className="card scroll-mt-24 p-6 md:p-8">
           <h2 className="text-xl font-bold text-navy">Start your application</h2>
-          <p className="mt-1 text-sm text-slate-600">A few details to begin. We&apos;ll email you a private link so you can finish at any time, on any device.</p>
+          <p className="mt-1 text-sm text-slate-600">
+            A few details to begin. We&apos;ll email you a private link so you can finish at any time, on any device.
+          </p>
           <div className="mt-6">
-            {sp.expired && <Notice tone="error">That link has expired or is no longer valid. Start a new application below, or use the latest link we emailed you.</Notice>}
-            <PublicForm action={startVendorApplication} turnstileSiteKey={turnstileSiteKey()}>
-              <div className="grid gap-4 md:grid-cols-2">
-                <Field label="ERAM business unit you're applying to *">
-                  <select name="businessUnitId" className="input" required defaultValue="">
-                    <option value="" disabled>
-                      Choose…
-                    </option>
-                    {units.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name}
+            {sp.expired && (
+              <Notice tone="error">That link has expired or is no longer valid. Start a new application below, or use the latest link we emailed you.</Notice>
+            )}
+            {!units.length ? (
+              <Notice tone="info">We aren&apos;t accepting new vendor applications at the moment. Please check back later.</Notice>
+            ) : (
+              <PublicForm action={startVendorApplication} turnstileSiteKey={turnstileSiteKey()}>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Field label="ERAM business unit you're applying to *">
+                    <select name="businessUnitId" className="input" required defaultValue="">
+                      <option value="" disabled>
+                        Choose…
                       </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Country of registration *">
-                  <select name="country" className="input" required defaultValue="">
-                    <option value="" disabled>
-                      Choose…
-                    </option>
-                    {COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.name}
+                      {units.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Country of registration *">
+                    <select name="country" className="input" required defaultValue="">
+                      <option value="" disabled>
+                        Choose…
                       </option>
-                    ))}
-                  </select>
-                </Field>
-                <Field label="Legal company name *" hint="Exactly as registered.">
-                  <input name="legalName" className="input" required maxLength={200} autoComplete="organization" />
-                </Field>
-                <Field label="Your email *" hint="We'll send the link to continue here.">
-                  <input name="email" type="email" className="input" required maxLength={150} autoComplete="email" />
-                </Field>
-              </div>
-              {/* Left empty by people; bots fill it in. */}
-              <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
-                <label>
-                  Fax number
-                  <input name="faxNumber" tabIndex={-1} autoComplete="off" />
-                </label>
-              </div>
-              <div id="privacy" className="mt-5 scroll-mt-24 rounded-lg bg-slate-50 p-4">
-                <label className="flex items-start gap-3 text-sm text-slate-700">
-                  <input type="checkbox" name="privacy" required className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>I&apos;ve read the privacy notice and agree that ERAM may use these details to evaluate my company as a supplier. *</span>
-                </label>
-                <details className="group mt-2 ps-7 text-sm text-slate-600">
-                  <summary className="cursor-pointer font-medium text-brand hover:underline">Read the privacy notice</summary>
-                  <div className="mt-2 space-y-2">
-                    <p>ERAM uses the details and documents in this application only to evaluate your company as a supplier and, if approved, to manage the supplier relationship: orders, payments and compliance checks.</p>
-                    <p>Access is limited to the staff reviewing your application and the teams that work with approved suppliers. Bank account numbers are stored encrypted.</p>
-                    <p>We keep the information only as long as needed for these purposes and for legal record-keeping. Unfinished applications are deleted after 30 days.</p>
-                  </div>
-                </details>
-              </div>
-              <div className="mt-6 flex flex-wrap items-center gap-4">
-                <SubmitButton>Start application</SubmitButton>
-                <span className="text-xs text-slate-500">You&apos;ll receive a link by email straight away.</span>
-              </div>
-            </PublicForm>
+                      {COUNTRIES.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Legal company name *" hint="Exactly as registered.">
+                    <input name="legalName" className="input" required maxLength={200} autoComplete="organization" />
+                  </Field>
+                  <Field label="Your email *" hint="We'll send the link to continue here.">
+                    <input name="email" type="email" className="input" required maxLength={150} autoComplete="email" />
+                  </Field>
+                </div>
+                {/* Left empty by people; bots fill it in. */}
+                <div aria-hidden className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+                  <label>
+                    Fax number
+                    <input name="faxNumber" tabIndex={-1} autoComplete="off" />
+                  </label>
+                </div>
+                <div id="privacy" className="mt-5 scroll-mt-24 rounded-lg bg-slate-50 p-4">
+                  <label className="flex items-start gap-3 text-sm text-slate-700">
+                    <input type="checkbox" name="privacy" required className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>I&apos;ve read the privacy notice and agree that ERAM may use these details to evaluate my company as a supplier. *</span>
+                  </label>
+                  <details className="group mt-2 ps-7 text-sm text-slate-600">
+                    <summary className="cursor-pointer font-medium text-brand hover:underline">Read the privacy notice</summary>
+                    <div className="mt-2 space-y-2">
+                      <p>
+                        ERAM uses the details and documents in this application only to evaluate your company as a supplier and, if approved, to manage the
+                        supplier relationship: orders, payments and compliance checks.
+                      </p>
+                      <p>
+                        Access is limited to the staff reviewing your application and the teams that work with approved suppliers. Bank account numbers are
+                        stored encrypted.
+                      </p>
+                      <p>
+                        We keep the information only as long as needed for these purposes and for legal record-keeping. Unfinished applications are deleted
+                        after 30 days.
+                      </p>
+                    </div>
+                  </details>
+                </div>
+                <div className="mt-6 flex flex-wrap items-center gap-4">
+                  <SubmitButton>Start application</SubmitButton>
+                  <span className="text-xs text-slate-500">You&apos;ll receive a link by email straight away.</span>
+                </div>
+              </PublicForm>
+            )}
           </div>
         </section>
 
@@ -218,7 +251,9 @@ export default async function VendorApplyStart({ searchParams }: { searchParams:
                 </li>
               ))}
             </ul>
-            <p className="mt-3 text-xs text-slate-500">PDF, JPG or PNG, up to 10 MB each. More may apply depending on your country and categories; the form shows exactly what&apos;s needed.</p>
+            <p className="mt-3 text-xs text-slate-500">
+              PDF, JPG or PNG, up to 10 MB each. More may apply depending on your country and categories; the form shows exactly what&apos;s needed.
+            </p>
           </div>
         </aside>
       </Container>

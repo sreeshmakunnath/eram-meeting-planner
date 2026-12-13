@@ -2,7 +2,7 @@
 // Staff side of vendor applications: assignment, evaluation, request for information, decision, settings.
 // Only actions are exported (every export of a "use server" file is callable from a browser); the rules live
 // in vendor-app-access.ts.
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import type { ActionState } from "@/components/action-form";
@@ -371,6 +371,29 @@ export async function saveVendorCategory(_: ActionState, fd: FormData): Promise<
   } catch (e) {
     const err = toFormError(e);
     return err.error?.includes("already in use") ? { error: "That category already exists in this business unit." } : err;
+  }
+}
+
+/** Which of my units are listed on the public vendor portal. Applications already started carry on either way. */
+export async function saveVendorPortalUnits(_: ActionState, fd: FormData): Promise<ActionState> {
+  const me = await requireUser();
+  try {
+    const bu = schema.businessUnits;
+    const shown = fd.getAll("unitIds").map(Number);
+    const ids = fd.getAll("allUnitIds").map(Number).filter((id) => Number.isInteger(id) && canManageUnit(me, id));
+    if (!ids.length) throw new FormError("You don't manage any business unit.");
+    const before = await db.select({ id: bu.id, on: bu.acceptsVendorApps }).from(bu).where(inArray(bu.id, ids));
+    for (const u of before) {
+      const on = shown.includes(u.id);
+      if (on === u.on) continue;
+      await db.update(bu).set({ acceptsVendorApps: on }).where(eq(bu.id, u.id));
+      await audit(me.id, on ? "VENDOR_PORTAL_OPENED" : "VENDOR_PORTAL_CLOSED", "business_unit", u.id, {});
+    }
+    revalidatePath(settingsPath);
+    revalidatePath("/vendor-apply");
+    return { ok: "Saved." };
+  } catch (e) {
+    return toFormError(e);
   }
 }
 

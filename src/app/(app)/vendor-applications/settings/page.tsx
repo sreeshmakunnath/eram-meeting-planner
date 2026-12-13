@@ -10,6 +10,7 @@ import {
   saveDocRequirement,
   saveFieldValidator,
   saveVendorCategory,
+  saveVendorPortalUnits,
 } from "@/lib/actions/vendor-applications";
 import { isSuperAdmin, requireAdmin } from "@/lib/auth";
 import { COUNTRIES, countryName } from "@/lib/countries";
@@ -24,7 +25,7 @@ export default async function VendorSettingsPage({ searchParams }: { searchParam
   const me = await requireAdmin();
   const sp = await searchParams;
   const units = await managedUnits(me);
-  const tab = sp.tab === "documents" || sp.tab === "checks" ? sp.tab : "categories";
+  const tab = sp.tab === "documents" || sp.tab === "checks" || sp.tab === "portal" ? sp.tab : "categories";
   const href = (t: string, extra: Record<string, string> = {}) => `/vendor-applications/settings?${new URLSearchParams({ tab: t, ...(sp.bu ? { bu: sp.bu } : {}), ...extra })}`;
 
   return (
@@ -40,12 +41,14 @@ export default async function VendorSettingsPage({ searchParams }: { searchParam
       />
       <Tabs
         items={[
+          { href: href("portal"), label: "Business units on the portal" },
           { href: href("categories"), label: "Supply categories" },
           { href: href("documents"), label: "Documents" },
           { href: href("checks"), label: "Country checks" },
         ]}
         active={href(tab)}
       />
+      {tab === "portal" && <Portal units={units} />}
       {tab === "categories" && <Categories units={units} buParam={sp.bu} edit={Number(sp.edit) || null} />}
       {tab === "documents" && <Documents me={me} units={units} edit={Number(sp.edit) || null} />}
       {tab === "checks" && <Checks superAdmin={isSuperAdmin(me)} edit={Number(sp.edit) || null} />}
@@ -54,6 +57,52 @@ export default async function VendorSettingsPage({ searchParams }: { searchParam
 }
 
 type Unit = { id: number; name: string; code: string };
+
+/** Which units vendors can apply to on the public portal. */
+async function Portal({ units }: { units: Unit[] }) {
+  if (!units.length) return <Empty>You don't manage any business unit.</Empty>;
+  const bu = schema.businessUnits;
+  const rows = await db
+    .select({ id: bu.id, on: bu.acceptsVendorApps })
+    .from(bu)
+    .where(inArray(bu.id, units.map((u) => u.id)));
+  const on = new Set(rows.filter((r) => r.on).map((r) => r.id));
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <ActionForm action={saveVendorPortalUnits} className="card p-5">
+        <h2 className="font-semibold text-navy">Accepting vendor applications</h2>
+        <p className="mt-1 text-sm text-slate-600">Ticked units are listed on the vendor registration page. Untick a unit to stop new applications to it.</p>
+        <ul className="mt-4 divide-y divide-slate-100 rounded-md border border-slate-200">
+          {units.map((u) => (
+            <li key={u.id}>
+              <input type="hidden" name="allUnitIds" value={u.id} />
+              <label className="flex cursor-pointer items-center gap-3 px-4 py-2.5 hover:bg-slate-50">
+                <input type="checkbox" name="unitIds" value={u.id} defaultChecked={on.has(u.id)} />
+                <span className="flex-1 text-sm font-medium text-slate-800">{u.name}</span>
+                {on.has(u.id) ? <Badge tone="green">Open</Badge> : <Badge tone="gray">Closed</Badge>}
+              </label>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-4 flex justify-end">
+          <SubmitButton>Save</SubmitButton>
+        </div>
+      </ActionForm>
+      <aside className="card h-fit p-5 text-sm text-slate-600">
+        <h3 className="mb-2 font-semibold text-navy">What closing a unit does</h3>
+        <ul className="list-disc space-y-1.5 ps-5">
+          <li>The unit disappears from the list on the vendor registration page.</li>
+          <li>Applications already started or submitted carry on as normal, and you can still review and approve them.</li>
+          <li>If no unit is open, the page says applications are closed for now.</li>
+          <li>A new business unit starts closed.</li>
+        </ul>
+        <Link href="/vendor-apply" target="_blank" className="link mt-3 inline-block">
+          Open the registration page
+        </Link>
+      </aside>
+    </div>
+  );
+}
 
 async function Categories({ units, buParam, edit }: { units: Unit[]; buParam?: string; edit: number | null }) {
   if (!units.length) return <Empty>You don't manage any business unit.</Empty>;

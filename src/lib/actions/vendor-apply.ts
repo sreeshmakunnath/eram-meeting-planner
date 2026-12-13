@@ -125,7 +125,7 @@ export async function startVendorApplication(_: ActionState, fd: FormData): Prom
     if (!(await verifyTurnstile(str(fd, "cf-turnstile-response"), ip))) throw new FormError("Please complete the security check and try again.");
 
     const buId = int(fd, "businessUnitId");
-    const [bu] = buId ? await db.select().from(schema.businessUnits).where(and(eq(schema.businessUnits.id, buId), eq(schema.businessUnits.active, true))) : [];
+    const [bu] = buId ? await db.select().from(schema.businessUnits).where(and(eq(schema.businessUnits.id, buId), eq(schema.businessUnits.active, true), eq(schema.businessUnits.acceptsVendorApps, true))) : [];
     if (!bu) throw new FormError("Choose the ERAM business unit you're applying to.");
     const legalName = text(fd, "legalName", "Legal company name", 200, true)!;
     const country = str(fd, "country");
