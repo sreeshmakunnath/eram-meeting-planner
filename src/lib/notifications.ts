@@ -21,7 +21,9 @@ export type NotificationKind =
   | "BID_TEAM"
   | "VENDOR_APP_SUBMITTED"
   | "VENDOR_APP_ASSIGNED"
-  | "VENDOR_APP_RESUBMITTED";
+  | "VENDOR_APP_RESUBMITTED"
+  | "DOC_APPROVAL_PENDING"
+  | "DOC_APPROVAL_DECIDED";
 
 /**
  * Saves an in-app notification for each user (the person who caused it is left out).

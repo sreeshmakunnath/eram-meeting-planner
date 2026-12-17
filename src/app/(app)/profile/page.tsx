@@ -4,6 +4,8 @@ import { Field, PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
 import { changePassword, updateProfile } from "@/lib/actions/auth";
 import { requireUser } from "@/lib/auth";
+import { docApprovalsEnabled } from "@/lib/features";
+import { SignaturePad } from "./signature-pad";
 
 export default async function ProfilePage() {
   const me = await requireUser();
@@ -40,6 +42,13 @@ export default async function ProfilePage() {
           </Field>
           <SubmitButton>Change password</SubmitButton>
         </ActionForm>
+        {docApprovalsEnabled() && (
+          <section id="signature" className="card space-y-4 p-6 lg:col-span-2">
+            <h2 className="font-semibold text-navy">My signature</h2>
+            {/* The key changes on every save, so the preview never shows a cached old signature. */}
+            <SignaturePad current={user.signatureKey ? `/api/approvals/signature?k=${encodeURIComponent(user.signatureKey.slice(-12))}` : null} />
+          </section>
+        )}
       </div>
     </>
   );

@@ -5,6 +5,7 @@ import {
   type AnyPgColumn,
   boolean,
   date,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -77,6 +78,8 @@ export const users = pgTable(
     failedLogins: integer("failed_logins").default(0).notNull(),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    /** Storage key of the person's signature image (PNG), stamped into documents they approve. */
+    signatureKey: varchar("signature_key", { length: 300 }),
     createdById: integer("created_by_id"),
     updatedById: integer("updated_by_id"),
     createdAt: createdAt(),
@@ -1303,3 +1306,70 @@ export const vendorMailingRecipients = pgTable(
 export type VendorApplication = typeof vendorApplications.$inferSelect;
 export type VendorAppDocument = typeof vendorAppDocuments.$inferSelect;
 export type VendorDocRequirement = typeof vendorDocRequirements.$inferSelect;
+
+// =====================================================================
+// Document approvals — a PDF sent to approvers in order; each approval stamps their signature into their box
+// =====================================================================
+export const approvalDocStatusEnum = pgEnum("approval_doc_status", ["DRAFT", "IN_PROGRESS", "APPROVED", "REJECTED", "CANCELLED"]);
+export const approvalStepStatusEnum = pgEnum("approval_step_status", ["WAITING", "PENDING", "APPROVED", "REJECTED"]);
+
+export const approvalDocuments = pgTable(
+  "approval_documents",
+  {
+    id: serial("id").primaryKey(),
+    title: varchar("title", { length: 200 }).notNull(),
+    description: text("description"),
+    ownerId: integer("owner_id")
+      .notNull()
+      .references(() => users.id),
+    businessUnitId: integer("business_unit_id")
+      .notNull()
+      .references(() => businessUnits.id),
+    status: approvalDocStatusEnum("status").default("DRAFT").notNull(),
+    /** Storage keys: the uploaded PDF (never changed once sent) and the copy with the signatures so far. */
+    fileKey: varchar("file_key", { length: 300 }).notNull(),
+    fileName: varchar("file_name", { length: 200 }).notNull(),
+    fileSize: integer("file_size").notNull(),
+    pageCount: integer("page_count").notNull(),
+    originalSha256: varchar("original_sha256", { length: 64 }).notNull(),
+    signedKey: varchar("signed_key", { length: 300 }),
+    signedSha256: varchar("signed_sha256", { length: 64 }),
+    /** Short random code printed (with a QR) on every stamp; /verify/<code> shows the approval record. Set on send. */
+    verifyCode: varchar("verify_code", { length: 16 }).unique(),
+    /** The final PDF carries Eram's digital seal (false when no seal certificate was configured). */
+    sealed: boolean("sealed").default(false).notNull(),
+    /** The rejected document this one revises, if any. */
+    revisionOfId: integer("revision_of_id").references((): AnyPgColumn => approvalDocuments.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (t) => [index("approval_documents_owner_idx").on(t.ownerId, t.status)],
+);
+
+/** One approver in the order, and where their signature goes (PDF points, origin at the page's bottom-left). */
+export const approvalSteps = pgTable(
+  "approval_steps",
+  {
+    id: serial("id").primaryKey(),
+    documentId: integer("document_id")
+      .notNull()
+      .references(() => approvalDocuments.id, { onDelete: "cascade" }),
+    stepOrder: integer("step_order").notNull(),
+    approverId: integer("approver_id")
+      .notNull()
+      .references(() => users.id),
+    page: integer("page"),
+    x: doublePrecision("x"),
+    y: doublePrecision("y"),
+    width: doublePrecision("width"),
+    height: doublePrecision("height"),
+    status: approvalStepStatusEnum("status").default("WAITING").notNull(),
+    remarks: text("remarks"),
+    actedAt: timestamp("acted_at", { withTimezone: true }),
+    /** SHA-256 of the PDF this approval produced, so an earlier signed copy can still be recognised. */
+    outputSha256: varchar("output_sha256", { length: 64 }),
+  },
+  (t) => [uniqueIndex("approval_steps_order_uq").on(t.documentId, t.stepOrder), index("approval_steps_approver_idx").on(t.approverId, t.status)],
+);

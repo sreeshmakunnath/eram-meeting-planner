@@ -232,6 +232,13 @@
       "when": 1796626630781,
       "tag": "0032_bu_vendor_portal",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797143148084,
+      "tag": "0033_document_approvals",
+      "breakpoints": true
     }
   ]
 }

@@ -24,6 +24,8 @@ const KIND: Record<string, { label: string; dot: string }> = {
   BID_ASSIGNED: { label: "Bid", dot: "bg-brand" },
   BIDS_TO_TRANSFER: { label: "Bids", dot: "bg-amber-500" },
   BID_TEAM: { label: "Bid team", dot: "bg-brand" },
+  DOC_APPROVAL_PENDING: { label: "Document to approve", dot: "bg-amber-500" },
+  DOC_APPROVAL_DECIDED: { label: "Document approval", dot: "bg-navy" },
 };
 
 export default async function NotificationsPage() {

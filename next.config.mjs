@@ -1,7 +1,20 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // ws must not be bundled: the bundler stubs its optional `bufferutil` and ws then crashes on `bufferUtil.mask`.
-  serverExternalPackages: ["pg", "@neondatabase/serverless", "ws", "bcryptjs", "exceljs"],
+  // The PDF seal packages check pdf-lib objects with instanceof, so pdf-lib must be the same (unbundled) copy for all.
+  serverExternalPackages: [
+    "pg",
+    "@neondatabase/serverless",
+    "ws",
+    "bcryptjs",
+    "exceljs",
+    "pdf-lib",
+    "node-forge",
+    "@signpdf/signpdf",
+    "@signpdf/signer-p12",
+    "@signpdf/placeholder-pdf-lib",
+    "@signpdf/utils",
+  ],
   // Emails and Excel exports embed the logo read from disk; make sure Vercel ships it with the server functions.
   outputFileTracingIncludes: { "/**": ["./public/eram-workforce-logo-dark-bg-800w.png", "./public/eram-workforce-logo-400w.png"] },
   // Browser hardening: no framing (clickjacking), no MIME sniffing, no full URLs sent to other sites.

@@ -13,12 +13,17 @@ export function Sidebar({
   role,
   unread: initialUnread = 0,
   vendorApps: initialVendorApps = 0,
+  approvals: initialApprovals = 0,
+  docApprovals = false,
 }: {
   name: string;
   role: "SUPER_ADMIN" | "ADMIN" | "USER";
   unread?: number;
   /** Vendor applications waiting for me: new ones in my units (Admins) and open ones assigned to me. */
   vendorApps?: number;
+  approvals?: number;
+  /** The document approvals feature flag (FEATURE_DOC_APPROVALS). */
+  docApprovals?: boolean;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -27,6 +32,7 @@ export function Sidebar({
   // The layout isn't re-rendered between pages, so refresh the unread badge on each page change and every minute.
   const [unread, setUnread] = useState(initialUnread);
   const [vendorApps, setVendorApps] = useState(initialVendorApps);
+  const [approvals, setApprovals] = useState(initialApprovals);
   useEffect(() => {
     let live = true;
     const load = () =>
@@ -36,6 +42,7 @@ export function Sidebar({
           if (!live || !d) return;
           setUnread(d.count);
           setVendorApps(d.vendorApps ?? 0);
+          setApprovals(d.approvals ?? 0);
         })
         .catch(() => {});
     load();
@@ -52,6 +59,7 @@ export function Sidebar({
       items: [
         { href: "/", label: "Dashboard" },
         { href: "/notifications", label: "Notifications", badge: unread },
+        ...(docApprovals ? [{ href: "/approvals", label: "Document approvals", badge: approvals }] : []),
       ],
     },
     {
@@ -161,7 +169,7 @@ export function Sidebar({
         {!!i.badge && (
           <span
             className="min-w-[1.25rem] rounded-full bg-red-500 px-1.5 text-center text-[11px] font-bold leading-5 text-white"
-            aria-label={`${i.badge} unread`}
+            aria-label={`${i.badge} ${i.href === "/approvals" ? "waiting for you" : "unread"}`}
           >
             {i.badge > 99 ? "99+" : i.badge}
           </span>
