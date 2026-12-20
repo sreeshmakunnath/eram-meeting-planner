@@ -1,6 +1,6 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { approvalsWaitingCount } from "@/lib/approvals";
+import { approvalsWaitingCount } from "@/lib/approval-queries";
 import { docApprovalsEnabled } from "@/lib/features";
 import { unreadCount } from "@/lib/notifications";
 import { vendorAppTodo } from "@/lib/vendor-app-access";

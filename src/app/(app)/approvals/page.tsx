@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Badge, Empty, fmtDateTime, Notice, PageHeader, Tabs } from "@/components/ui";
 import { DOC_STATUS_LABEL, DOC_STATUS_TONE } from "@/lib/approval-labels";
-import { approvalsWaitingCount, listApprovalDocs, type ApprovalTab } from "@/lib/approvals";
+import { approvalsWaitingCount, listApprovalDocs, type ApprovalTab } from "@/lib/approval-queries";
 import { requireUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";

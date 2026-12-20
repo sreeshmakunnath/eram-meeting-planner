@@ -21,7 +21,7 @@ import { clientStatusRows, FLAGS, type Flag } from "@/lib/client-status";
 import { orgStats } from "@/lib/org-stats";
 import { bidMix } from "@/lib/bid-stats";
 import { usdShort } from "@/lib/bids";
-import { listApprovalDocs } from "@/lib/approvals";
+import { listApprovalDocs } from "@/lib/approval-queries";
 import { docApprovalsEnabled } from "@/lib/features";
 import { clientsToApprove } from "@/lib/client-approval";
 import { fmtDay, fmtPlainDate, fmtTime, involves, riyadh, STATUS_CHIP, STATUS_LABEL, todayRiyadh, visibleTo } from "@/lib/meetings";
