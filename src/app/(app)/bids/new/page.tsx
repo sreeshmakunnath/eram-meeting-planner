@@ -46,12 +46,12 @@ export default async function NewBidPage(props: { searchParams: Promise<{ client
               <input type="date" name="closingDate" className="input" required />
             </Field>
             <Field label="Sector">
-              <input name="sector" className="input" list="sectors" maxLength={100} />
-              <datalist id="sectors">
+              <select name="sector" className="input" defaultValue="">
+                <option value="">—</option>
                 {SECTORS.map((s) => (
-                  <option key={s} value={s} />
+                  <option key={s}>{s}</option>
                 ))}
-              </datalist>
+              </select>
             </Field>
             <Field label="Quotation ref." hint="ERAM/Q/…">
               <input name="quotationRef" className="input" maxLength={100} />

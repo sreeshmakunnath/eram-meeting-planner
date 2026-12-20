@@ -108,12 +108,14 @@ export function OverviewForm({
             <Select name="tenderCategory" value={bid.tenderCategory} options={TENDER_CATEGORIES.map((t) => [t, TENDER_CATEGORY_LABEL[t]])} />
           </Field>
           <Field label="Sector">
-            <input name="sector" className="input" list="bid-sectors" defaultValue={bid.sector ?? ""} maxLength={100} />
-            <datalist id="bid-sectors">
+            <select name="sector" className="input" defaultValue={bid.sector ?? ""}>
+              <option value="">—</option>
               {SECTORS.map((s) => (
-                <option key={s} value={s} />
+                <option key={s}>{s}</option>
               ))}
-            </datalist>
+              {/* A sector from before the current list stays selected until someone picks a new one */}
+              {bid.sector && !(SECTORS as readonly string[]).includes(bid.sector) && <option value={bid.sector}>{bid.sector} (old)</option>}
+            </select>
           </Field>
           <Field label="Submission mode">
             <Select name="submissionMode" value={bid.submissionMode} options={SUBMISSION_MODES.map((m) => [m, SUBMISSION_MODE_LABEL[m]])} />

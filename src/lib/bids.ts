@@ -85,19 +85,8 @@ export const SUBMISSION_MODE_LABEL: Record<SubmissionMode, string> = {
   HAND: "Hand delivery",
 };
 
-/** Sectors seen in the tender register; free text is allowed too. */
-export const SECTORS = [
-  "Oil & Gas",
-  "Chemical",
-  "Petrochemical",
-  "Infrastructure",
-  "Aviation",
-  "Power & Utilities",
-  "Marine & Offshore",
-  "Construction",
-  "Manufacturing",
-  "Government",
-];
+/** A bid's sector: the same list as client industries. */
+export { INDUSTRIES as SECTORS } from "./industries";
 
 /** Weighted value of a bid: value × the midpoint of its band (open bids only). */
 export const weighted = (value: number | null, band: ProbabilityBand | null) => (value && band ? value * BAND_MIDPOINT[band] : 0);

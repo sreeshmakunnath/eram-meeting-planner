@@ -1,4 +1,4 @@
-// Client industries: one short list for the client form, filters and reports. Spreadsheets often carry a more
+// Client industries (also a bid's sector): one short list for the forms, filters and reports. Spreadsheets often carry a more
 // detailed description ("Operator (IOC)", "Refining (base oils)"); normalizeIndustry maps those onto the list.
 
 /** The industries, in the order shown on the form. */
@@ -18,6 +18,7 @@ export const INDUSTRIES = [
   "Mining & Metals",
   "Aviation & Aerospace",
   "Technology & Automation",
+  "Manufacturing",
   "Facility & Industrial Services",
   "Government, Regulators & Research",
   "Other",
@@ -48,7 +49,8 @@ const ALIASES: Partial<Record<Industry, string[]>> = {
   "Marine & Shipyards": ["Shipyard / marine", "Marine services", "Marine EPC / dredging", "Marine & offshore", "Marine"],
   "Mining & Metals": ["Mining & metals", "Mining & chemicals", "Mining (copper)", "Mining (gold & copper)", "Power (coal) & mining", "Mining"],
   "Aviation & Aerospace": ["Aviation", "Aviation & Aerospace", "Aviation services", "Aviation MRO"],
-  "Technology & Automation": ["Technology", "Automation & electrification"],
+  "Technology & Automation": ["Technology", "Automation & electrification", "IT", "Information technology"],
+  Manufacturing: ["Manufacturer", "Industrial manufacturing"],
   "Facility & Industrial Services": ["Services", "Facility services", "Industrial services"],
   "Government, Regulators & Research": ["Government", "Regulator / concessionaire", "Research university", "Regulator"],
 };

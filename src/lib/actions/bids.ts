@@ -1,4 +1,5 @@
 "use server";
+import { normalizeIndustry } from "@/lib/industries";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -135,7 +136,7 @@ export async function createBid(_: ActionState, fd: FormData): Promise<ActionSta
       closingDate: day(fd, "closingDate") ?? (() => { throw new FormError("Closing date is required."); })(),
       quotationRef: str(fd, "quotationRef"),
       clientTenderNo: str(fd, "clientTenderNo"),
-      sector: str(fd, "sector"),
+      sector: normalizeIndustry(str(fd, "sector")) ?? str(fd, "sector"),
       bidValue: num(fd, "bidValue", "Bid value"),
       probabilityBand: oneOf(PROBABILITY_BANDS, str(fd, "probabilityBand"), "Probability"),
       createdById: me.id,
@@ -177,7 +178,7 @@ export async function saveBidOverview(id: number, _: ActionState, fd: FormData):
       clientTenderNo: str(fd, "clientTenderNo"),
       clientRefNo: str(fd, "clientRefNo"),
       scope: str(fd, "scope"),
-      sector: str(fd, "sector"),
+      sector: normalizeIndustry(str(fd, "sector")) ?? str(fd, "sector"),
       tenderCategory: oneOf(TENDER_CATEGORIES, str(fd, "tenderCategory"), "Tender category"),
       bidType: oneOf(BID_TYPES, str(fd, "bidType"), "Bid type", true)!,
       submissionMode: oneOf(SUBMISSION_MODES, str(fd, "submissionMode"), "Submission mode"),
