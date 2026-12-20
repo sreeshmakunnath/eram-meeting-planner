@@ -25,6 +25,17 @@ export const clientOptions = (me: SessionUser, includeId?: number | null) =>
     .from(schema.clients)
     .where(and(ne(schema.clients.status, "INACTIVE"), includeId ? or(clientVisibleTo(me), eq(schema.clients.id, includeId)) : clientVisibleTo(me)))
     .orderBy(asc(schema.clients.name));
+/** Territories already used on clients the person can see (one spelling each), for suggestions and filters. */
+export async function territoryOptions(me: SessionUser) {
+  const t = schema.clients.territory;
+  const rows = await db
+    .select({ name: sql<string>`min(trim(${t}))` })
+    .from(schema.clients)
+    .where(and(sql`coalesce(trim(${t}), '') <> ''`, clientVisibleTo(me)))
+    .groupBy(sql`lower(trim(${t}))`)
+    .orderBy(sql`lower(trim(${t}))`);
+  return rows.map((r) => r.name);
+}
 export const activeGroups = () =>
   db
     .select({ id: schema.groups.id, name: schema.groups.name })

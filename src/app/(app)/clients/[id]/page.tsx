@@ -288,6 +288,7 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
               ["Client code", client.clientCode],
               ["Short code", client.shortCode],
               ["BD stage", client.bdStage ? BD_STAGE_LABELS[client.bdStage] : null],
+              ["Territory", client.territory],
               ["Account owner", client.accountOwner?.fullName],
               ["Business unit", client.businessUnit.name],
             ].map(([k, v]) => (

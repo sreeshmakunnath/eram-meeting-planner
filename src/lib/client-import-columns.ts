@@ -13,6 +13,7 @@ export type ClientField =
   | "businessUnits"
   | "bdStage"
   | "targetBatch"
+  | "territory"
   | "owner"
   | "status"
   | "notes"
@@ -31,6 +32,7 @@ export const CLIENT_IMPORT_COLUMNS: { key: ClientField; header: string; aliases:
   { key: "website", header: "Website", aliases: ["website", "web", "url"], width: 26, max: 200, help: "https:// is added if missing." },
   { key: "businessUnits", header: "Business unit", aliases: ["businessunit", "businessunits", "bu", "bus"], width: 26, help: "The one unit the client belongs to, e.g. Eram Engineering. Used for new clients; existing clients stay in their unit." },
   { key: "bdStage", header: "BD stage", aliases: ["bdstage", "bdstatus", "stage"], width: 26, help: "Not started, Phase 1 – Introduction, Phase 2 – Qualified pipeline, Phase 3 – Tendering / RFQ, Phase 4 – Awarded, or Lost / On hold. \"Phase 2\" alone works too." },
+  { key: "territory", header: "Territory", aliases: ["territory", "region", "salesterritory"], width: 18, max: 100, help: "Groups clients, e.g. Eastern Province. Use the same spelling for the same territory." },
   { key: "targetBatch", header: "Target batch", aliases: ["targetbatch", "batch"], width: 14, max: 50, help: "e.g. Batch 1, for the BD Target Schedule." },
   { key: "owner", header: "Account owner", aliases: ["accountowner", "owner"], width: 24, help: "A user's email, username or full name." },
   { key: "status", header: "Status", aliases: ["status"], width: 14, help: "Active, Inactive or Pending review. Empty = Active." },

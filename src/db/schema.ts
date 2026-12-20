@@ -170,6 +170,8 @@ export const clients = pgTable(
     accountGroupId: integer("account_group_id").references(() => groups.id),
     bdStage: bdStageEnum("bd_stage"),
     targetBatch: varchar("target_batch", { length: 50 }), // e.g. "Batch 1" on the BD Target Schedule
+    /** Sales territory, for grouping and filtering clients (free text, e.g. "Eastern Province"). */
+    territory: varchar("territory", { length: 100 }),
     status: clientStatusEnum("status").default("ACTIVE").notNull(),
     notes: text("notes"),
     createdById: integer("created_by_id").references(() => users.id),
@@ -181,6 +183,7 @@ export const clients = pgTable(
   (t) => [
     index("clients_status_idx").on(t.status),
     index("clients_bu_idx").on(t.businessUnitId),
+    index("clients_territory_idx").on(sql`lower(${t.territory})`),
     uniqueIndex("clients_name_bu_lower_idx").on(sql`lower(${t.name})`, t.businessUnitId),
   ],
 );

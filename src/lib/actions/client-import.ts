@@ -41,6 +41,7 @@ type Plan = {
     website: string;
     bdStage: BdStage;
     targetBatch: string;
+    territory: string;
     accountOwnerId: number;
     status: ClientStatus;
     notes: string;
@@ -177,7 +178,7 @@ export async function importClients(_: ClientImportResult | undefined, fd: FormD
     // Client fields: the first non-empty value in the file wins.
     const problems: string[] = [];
     const f = plan.fields;
-    const setText = (k: "shortCode" | "industry" | "country" | "city" | "targetBatch" | "notes", v: string) => {
+    const setText = (k: "shortCode" | "industry" | "country" | "city" | "targetBatch" | "territory" | "notes", v: string) => {
       if (v && f[k] === undefined) f[k] = v;
     };
     setText("shortCode", values.shortCode);
@@ -185,6 +186,7 @@ export async function importClients(_: ClientImportResult | undefined, fd: FormD
     setText("country", values.country);
     setText("city", values.city);
     setText("targetBatch", values.targetBatch);
+    setText("territory", values.territory.replace(/\s+/g, " ").trim());
     setText("notes", values.notes);
     if (values.type && !f.type) {
       const t = parseType(values.type);

@@ -11,11 +11,11 @@ import { saveClient } from "@/lib/actions/clients";
 import { UnitOwnerFields } from "./unit-owner-fields";
 import { allowedBuIds } from "@/lib/access";
 import { isAdmin, type SessionUser } from "@/lib/auth";
-import { activeBusinessUnits, activeGroups, activeUsers, BD_STAGE_HINTS, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, INDUSTRIES } from "@/lib/queries";
+import { activeBusinessUnits, activeGroups, activeUsers, territoryOptions, BD_STAGE_HINTS, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, INDUSTRIES } from "@/lib/queries";
 
 /** `limited`: the editor can fill in details but not change the account owner or business unit. */
 export async function ClientForm({ me, client, limited = false }: { me: SessionUser; client?: Client; limited?: boolean }) {
-  const [users, groups, allBus, counts] = await Promise.all([activeUsers(), activeGroups(), activeBusinessUnits(), client ? moveCounts(client.id) : undefined]);
+  const [users, groups, allBus, counts, territories] = await Promise.all([activeUsers(), activeGroups(), activeBusinessUnits(), client ? moveCounts(client.id) : undefined, territoryOptions(me)]);
   // A client can be put only in one of the person's own units, and moved only out of one of them.
   const allowed = allowedBuIds(me, allBus.map((b) => b.id));
   const bus = allBus.filter((b) => allowed.includes(b.id));
@@ -71,6 +71,14 @@ export async function ClientForm({ me, client, limited = false }: { me: SessionU
               </option>
             ))}
           </select>
+        </Field>
+        <Field label="Territory" hint="Groups clients for reports and filters. Pick an existing one to keep the same spelling.">
+          <input name="territory" className="input" defaultValue={client?.territory ?? ""} maxLength={100} list="territories" />
+          <datalist id="territories">
+            {territories.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
         </Field>
         <Field label="Target batch" hint='BD Target Schedule batch, e.g. "Batch 1".'>
           <input name="targetBatch" className="input" defaultValue={client?.targetBatch ?? ""} maxLength={50} list="batches" />

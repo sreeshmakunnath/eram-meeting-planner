@@ -30,6 +30,7 @@ export async function GET(req: Request) {
       city: clients.city,
       website: clients.website,
       bdStage: clients.bdStage,
+      territory: clients.territory,
       status: clients.status,
       owner: users.fullName,
     })
@@ -38,9 +39,9 @@ export async function GET(req: Request) {
     .leftJoin(users, eq(clients.accountOwnerId, users.id))
     .where(and(clientVisibleTo(session.user), status === "ALL" ? undefined : eq(clients.status, status as "ACTIVE" | "INACTIVE" | "PENDING_REVIEW")))
     .orderBy(asc(clients.name));
-  const header = ["Client code", "Client", "Business unit", "Short code", "Type", "Industry", "Country", "City", "Website", "BD stage", "Status", "Account owner"];
+  const header = ["Client code", "Client", "Business unit", "Short code", "Type", "Industry", "Country", "City", "Website", "BD stage", "Territory", "Status", "Account owner"];
   const lines = rows.map((r) =>
-    [r.clientCode, r.name, r.unit, r.shortCode, r.type, r.industry, r.country, r.city, r.website, r.bdStage ? BD_STAGE_LABELS[r.bdStage] : "", r.status, r.owner]
+    [r.clientCode, r.name, r.unit, r.shortCode, r.type, r.industry, r.country, r.city, r.website, r.bdStage ? BD_STAGE_LABELS[r.bdStage] : "", r.territory, r.status, r.owner]
       .map(cell)
       .join(","),
   );

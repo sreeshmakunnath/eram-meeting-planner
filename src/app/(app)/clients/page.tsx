@@ -7,9 +7,9 @@ import { clientOfMyTeam, clientVisibleTo, contactVisibleTo } from "@/lib/access"
 import { otherUnitsSql, vendorRegisteredSql } from "@/lib/client-tags";
 import { ClientTags } from "@/components/client-tags";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
-import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES } from "@/lib/queries";
+import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, territoryOptions } from "@/lib/queries";
 
-type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string };
+type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string };
 
 export default async function ClientsPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
@@ -28,10 +28,12 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
     where.push(eq(clients.bdStage, searchParams.stage as (typeof BD_STAGES)[number]));
   if (searchParams.owner) where.push(eq(clients.accountOwnerId, Number(searchParams.owner)));
   if (searchParams.country) where.push(ilike(clients.country, searchParams.country));
+  if (searchParams.territory === "-") where.push(sql`coalesce(trim(${clients.territory}), '') = ''`);
+  else if (searchParams.territory) where.push(sql`lower(trim(${clients.territory})) = lower(${searchParams.territory.trim()})`);
   const status = searchParams.status ?? "ACTIVE";
   if (status === "ACTIVE" || status === "INACTIVE" || status === "PENDING_REVIEW") where.push(eq(clients.status, status));
 
-  const [rows, owners, [{ pending }], bus] = await Promise.all([
+  const [rows, owners, [{ pending }], bus, territories] = await Promise.all([
     db
       .select({
         id: clients.id,
@@ -42,6 +44,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         country: clients.country,
         city: clients.city,
         bdStage: clients.bdStage,
+        territory: clients.territory,
         status: clients.status,
         owner: users.fullName,
         businessUnits: sql<string>`(select b.name from business_units b where b.id = ${clients.businessUnitId})`.mapWith(String),
@@ -61,6 +64,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       .from(schema.businessUnits)
       .where(isSuperAdmin(me) ? undefined : inArray(schema.businessUnits.id, me.buIds))
       .orderBy(asc(schema.businessUnits.name)),
+    territoryOptions(me),
   ]);
 
   const csv = new URLSearchParams(searchParams as Record<string, string>).toString();
@@ -94,7 +98,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
 <FilterBar
         keep={{ country: searchParams.country }}
         clearHref="/clients"
-        active={countActive(searchParams, ["q", "bu", "type", "stage", "owner", "status"], { status: "ACTIVE" })}
+        active={countActive(searchParams, ["q", "bu", "territory", "type", "stage", "owner", "status"], { status: "ACTIVE" })}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={searchParams.q} placeholder="Name, short code or city" className="input" />
@@ -108,6 +112,19 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                   {b.name}
                 </option>
               ))}
+            </select>
+          </FilterField>
+        )}
+        {territories.length > 0 && (
+          <FilterField label="Territory">
+            <select name="territory" defaultValue={searchParams.territory ?? ""} className="input">
+              <option value="">All</option>
+              {territories.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+              <option value="-">Not set</option>
             </select>
           </FilterField>
         )}
@@ -162,6 +179,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                 <th>Type</th>
                 <th>Business unit</th>
                 <th>Location</th>
+                <th>Territory</th>
                 <th>BD stage</th>
                 <th>Account owner</th>
                 <th>Contacts</th>
@@ -182,6 +200,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                   <td>{labelize(c.type)}</td>
                   <td className="text-slate-600">{c.businessUnits || "—"}</td>
                   <td>{[c.city, c.country].filter(Boolean).join(", ")}</td>
+                  <td>{c.territory || "—"}</td>
                   <td>{c.bdStage ? BD_STAGE_LABELS[c.bdStage] : "—"}</td>
                   <td>{c.owner ?? "—"}</td>
                   <td>{c.contacts}</td>

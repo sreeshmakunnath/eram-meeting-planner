@@ -32,6 +32,7 @@ function readClient(fd: FormData) {
     accountGroupId: int(fd, "accountGroupId"),
     bdStage: bd && BD_STAGES.includes(bd) ? bd : null,
     targetBatch: str(fd, "targetBatch"),
+    territory: str(fd, "territory")?.replace(/\s+/g, " ").slice(0, 100) ?? null,
     notes: str(fd, "notes"),
   };
 }
