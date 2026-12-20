@@ -11,7 +11,7 @@ import { saveClient } from "@/lib/actions/clients";
 import { UnitOwnerFields } from "./unit-owner-fields";
 import { allowedBuIds } from "@/lib/access";
 import { isAdmin, type SessionUser } from "@/lib/auth";
-import { activeBusinessUnits, activeGroups, activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, INDUSTRIES } from "@/lib/queries";
+import { activeBusinessUnits, activeGroups, activeUsers, BD_STAGE_HINTS, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, INDUSTRIES } from "@/lib/queries";
 
 /** `limited`: the editor can fill in details but not change the account owner or business unit. */
 export async function ClientForm({ me, client, limited = false }: { me: SessionUser; client?: Client; limited?: boolean }) {
@@ -62,11 +62,11 @@ export async function ClientForm({ me, client, limited = false }: { me: SessionU
         <Field label="Website">
           <input name="website" className="input" defaultValue={client?.website ?? ""} placeholder="https://" maxLength={200} />
         </Field>
-        <Field label="BD stage" hint="Shown on the BD tracker.">
+        <Field label="BD stage" hint={client?.bdStage && client.bdStage in BD_STAGE_HINTS ? BD_STAGE_HINTS[client.bdStage] : "Where the relationship stands. Shown on the BD tracker."}>
           <select name="bdStage" className="input" defaultValue={client?.bdStage ?? ""}>
             <option value="">—</option>
             {BD_STAGES.map((s) => (
-              <option key={s} value={s}>
+              <option key={s} value={s} title={BD_STAGE_HINTS[s]}>
                 {BD_STAGE_LABELS[s]}
               </option>
             ))}

@@ -35,14 +35,42 @@ export const activeGroups = () =>
 export const GROUP_TYPES = ["DEPARTMENT", "BRANCH", "PROJECT", "CLIENT_ACCOUNT", "OTHER"] as const;
 export const CLIENT_TYPES = ["CLIENT", "PROSPECT", "PARTNER", "VENDOR"] as const;
 export const CLIENT_STATUSES = ["ACTIVE", "INACTIVE", "PENDING_REVIEW"] as const;
-export const BD_STAGES = ["RESEARCH", "MIR", "APPROACH", "FOLLOW_UP", "ACTIVE_CLIENT"] as const;
+export const BD_STAGES = ["NOT_STARTED", "INTRODUCTION", "QUALIFIED", "TENDERING", "AWARDED", "LOST_ON_HOLD"] as const;
+export type BdStage = (typeof BD_STAGES)[number];
 export const BD_STAGE_LABELS: Record<string, string> = {
+  NOT_STARTED: "Not started",
+  INTRODUCTION: "Phase 1 – Introduction",
+  QUALIFIED: "Phase 2 – Qualified pipeline",
+  TENDERING: "Phase 3 – Tendering / RFQ",
+  AWARDED: "Phase 4 – Awarded",
+  LOST_ON_HOLD: "Lost / On hold",
+  // The stages used before December 2026, still named in older history entries
   RESEARCH: "Research",
   MIR: "MIR",
   APPROACH: "Approach",
   FOLLOW_UP: "Follow-up",
   ACTIVE_CLIENT: "Active client",
 };
+/** What each BD stage means. */
+export const BD_STAGE_HINTS: Record<BdStage, string> = {
+  NOT_STARTED: "No contact made yet",
+  INTRODUCTION: "Company introduced: intro email, call or capability presentation done",
+  QUALIFIED: "Interest confirmed: vendor registration / pre-qualification in progress or approved",
+  TENDERING: "RFQ or tender received, bid being prepared or submitted",
+  AWARDED: "PO or contract awarded to ERAM",
+  LOST_ON_HOLD: "Bid lost or on hold",
+};
+/** A BD stage written in a spreadsheet: the full label, or just "Phase 2", "Tendering", "RFQ", "On hold"… */
+const STAGE_WORDS: [RegExp, BdStage][] = [
+  [/phase\s*1|introduc/i, "INTRODUCTION"],
+  [/phase\s*2|qualif|pipeline/i, "QUALIFIED"],
+  [/phase\s*3|tender|rfq/i, "TENDERING"],
+  [/phase\s*4|award/i, "AWARDED"],
+  [/lost|hold/i, "LOST_ON_HOLD"],
+  [/not\s*started|no\s*contact/i, "NOT_STARTED"],
+];
+export const parseBdStage = (s: string): BdStage | undefined =>
+  BD_STAGES.find((v) => v.toLowerCase() === s.trim().toLowerCase()) ?? STAGE_WORDS.find(([re]) => re.test(s))?.[1];
 export const INDUSTRIES = ["Oil & gas", "EPC", "Petrochemicals", "Marine & offshore", "Government", "Construction", "Manufacturing", "Other"];
 
 /**

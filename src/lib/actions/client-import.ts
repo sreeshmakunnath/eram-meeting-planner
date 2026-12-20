@@ -9,7 +9,7 @@ import { isSuperAdmin, requireAdmin } from "@/lib/auth";
 import { CLIENT_IMPORT_COLUMNS, type ClientField } from "@/lib/client-import-columns";
 import { cleanClientName, looksLike } from "@/lib/client-names";
 import { isEmail } from "@/lib/form";
-import { BD_STAGE_LABELS, BD_STAGES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/queries";
+import { BD_STAGES, CLIENT_STATUSES, CLIENT_TYPES, parseBdStage } from "@/lib/queries";
 import { norm, text } from "@/lib/xl-read";
 
 type Issue = { row: number; client: string; message: string };
@@ -59,7 +59,6 @@ const lookup = <T extends string>(values: readonly T[], labels: Record<string, s
   return (s: string) => map.get(norm(s));
 };
 const parseType = lookup(CLIENT_TYPES);
-const parseStage = lookup(BD_STAGES, BD_STAGE_LABELS);
 const parseStatus = lookup(CLIENT_STATUSES);
 
 /** Imports clients (and their contacts) from an Excel sheet. "Check file" runs every check without saving. */
@@ -193,9 +192,9 @@ export async function importClients(_: ClientImportResult | undefined, fd: FormD
       else problems.push(`Type "${values.type}" isn't Client, Prospect, Partner or Vendor`);
     }
     if (values.bdStage && !f.bdStage) {
-      const s = parseStage(values.bdStage);
+      const s = parseBdStage(values.bdStage);
       if (s) f.bdStage = s;
-      else problems.push(`BD stage "${values.bdStage}" isn't Research, MIR, Approach, Follow-up or Active client`);
+      else problems.push(`BD stage "${values.bdStage}" isn't Not started, Phase 1 – Introduction, Phase 2 – Qualified pipeline, Phase 3 – Tendering / RFQ, Phase 4 – Awarded or Lost / On hold`);
     }
     if (values.status && !f.status) {
       const s = parseStatus(values.status);

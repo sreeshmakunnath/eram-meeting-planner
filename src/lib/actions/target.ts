@@ -128,7 +128,7 @@ export async function importTargetSchedule(_: TargetImportResult | undefined, fd
       const loc = text(get(row, "location")).split(",").map((x) => x.trim()).filter(Boolean);
       const [c] = await db
         .insert(schema.clients)
-        .values({ name, country: loc.at(-1) || "Saudi Arabia", city: loc.length > 1 ? loc[0] : null, businessUnitId: adminBu, type: "PROSPECT", bdStage: "RESEARCH", createdById: admin.id })
+        .values({ name, country: loc.at(-1) || "Saudi Arabia", city: loc.length > 1 ? loc[0] : null, businessUnitId: adminBu, type: "PROSPECT", bdStage: "NOT_STARTED", createdById: admin.id })
         .returning({ id: schema.clients.id, name: schema.clients.name });
       clients.push(c);
       client = c;

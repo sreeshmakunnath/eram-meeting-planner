@@ -27,7 +27,8 @@ export const groupTypeEnum = pgEnum("group_type", ["DEPARTMENT", "BRANCH", "PROJ
 export const groupStatusEnum = pgEnum("group_status", ["ACTIVE", "ARCHIVED"]);
 export const clientTypeEnum = pgEnum("client_type", ["CLIENT", "PROSPECT", "PARTNER", "VENDOR"]);
 export const clientStatusEnum = pgEnum("client_status", ["ACTIVE", "INACTIVE", "PENDING_REVIEW"]);
-export const bdStageEnum = pgEnum("bd_stage", ["RESEARCH", "MIR", "APPROACH", "FOLLOW_UP", "ACTIVE_CLIENT"]);
+/** Where the relationship with a client stands (BD status): not started, phases 1–4, or lost / on hold. */
+export const bdStageEnum = pgEnum("bd_stage", ["NOT_STARTED", "INTRODUCTION", "QUALIFIED", "TENDERING", "AWARDED", "LOST_ON_HOLD"]);
 export const tokenTypeEnum = pgEnum("token_type", ["SET_PASSWORD", "RESET_PASSWORD"]);
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).defaultNow().notNull();
