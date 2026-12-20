@@ -25,6 +25,7 @@ import { listApprovalDocs } from "@/lib/approval-queries";
 import { docApprovalsEnabled } from "@/lib/features";
 import { clientsToApprove } from "@/lib/client-approval";
 import { handoversToDecide } from "@/lib/bid-handovers";
+import { ClientsOverview } from "./clients-overview";
 import { fmtDay, fmtPlainDate, fmtTime, involves, riyadh, STATUS_CHIP, STATUS_LABEL, todayRiyadh, visibleTo } from "@/lib/meetings";
 
 function Tile({ label, value, href }: { label: string; value: number | string; href?: string }) {
@@ -44,26 +45,27 @@ export default async function Dashboard(props: { searchParams: Promise<{ denied?
   const searchParams = await props.searchParams;
   const me = await requireUser();
   const admin = isAdmin(me);
-  const tab = admin && searchParams.tab === "org" ? "org" : "mine";
+  const tab = admin && (searchParams.tab === "org" || searchParams.tab === "clients") ? searchParams.tab : "mine";
 
   return (
     <>
       <PageHeader
         title={`Welcome, ${me.name.split(" ")[0]}`}
         subtitle={admin ? `Your work and the ${isSuperAdmin(me) ? "organisation" : "business unit"} overview.` : "Your dashboard."}
-        actions={tab === "org" ? <PdfButton title={isSuperAdmin(me) ? "Organisation overview" : "Business unit overview"} orientation="landscape" /> : undefined}
+        actions={tab === "org" ? <PdfButton title={isSuperAdmin(me) ? "Organisation overview" : "Business unit overview"} orientation="landscape" /> : tab === "clients" ? <PdfButton title="Clients overview" orientation="landscape" /> : undefined}
       />
       {searchParams.denied && <Notice tone="error">That page is for Admins only.</Notice>}
       {admin && (
         <Tabs
-          active={tab === "org" ? "/?tab=org" : "/"}
+          active={tab === "mine" ? "/" : `/?tab=${tab}`}
           items={[
             { href: "/", label: "My work" },
             { href: "/?tab=org", label: isSuperAdmin(me) ? "Organisation overview" : "Business unit overview" },
+            { href: "/?tab=clients", label: "Clients overview" },
           ]}
         />
       )}
-      {tab === "org" ? <OrgOverview me={me} bu={searchParams.bu} /> : <MyWork me={me} />}
+      {tab === "org" ? <OrgOverview me={me} bu={searchParams.bu} /> : tab === "clients" ? <ClientsOverview me={me} bu={searchParams.bu} /> : <MyWork me={me} />}
     </>
   );
 }

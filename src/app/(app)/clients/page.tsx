@@ -7,9 +7,9 @@ import { clientOfMyTeam, clientVisibleTo, contactVisibleTo } from "@/lib/access"
 import { otherUnitsSql, vendorRegisteredSql } from "@/lib/client-tags";
 import { ClientTags } from "@/components/client-tags";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
-import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, territoryOptions } from "@/lib/queries";
+import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, INDUSTRIES, territoryOptions } from "@/lib/queries";
 
-type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string };
+type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string };
 
 export default async function ClientsPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
@@ -24,14 +24,18 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   }
   if (searchParams.type && (CLIENT_TYPES as readonly string[]).includes(searchParams.type))
     where.push(eq(clients.type, searchParams.type as (typeof CLIENT_TYPES)[number]));
-  if (searchParams.stage && (BD_STAGES as readonly string[]).includes(searchParams.stage))
+  if (searchParams.stage === "-") where.push(sql`${clients.bdStage} is null`);
+  else if (searchParams.stage && (BD_STAGES as readonly string[]).includes(searchParams.stage))
     where.push(eq(clients.bdStage, searchParams.stage as (typeof BD_STAGES)[number]));
   if (searchParams.owner) where.push(eq(clients.accountOwnerId, Number(searchParams.owner)));
   if (searchParams.country) where.push(ilike(clients.country, searchParams.country));
+  if (searchParams.industry === "-") where.push(sql`coalesce(trim(${clients.industry}), '') = ''`);
+  else if (searchParams.industry) where.push(sql`lower(trim(${clients.industry})) = lower(${searchParams.industry.trim()})`);
   if (searchParams.territory === "-") where.push(sql`coalesce(trim(${clients.territory}), '') = ''`);
   else if (searchParams.territory) where.push(sql`lower(trim(${clients.territory})) = lower(${searchParams.territory.trim()})`);
   const status = searchParams.status ?? "ACTIVE";
   if (status === "ACTIVE" || status === "INACTIVE" || status === "PENDING_REVIEW") where.push(eq(clients.status, status));
+  if (status === "CURRENT") where.push(sql`${clients.status} <> 'INACTIVE'`);
 
   const [rows, owners, [{ pending }], bus, territories] = await Promise.all([
     db
@@ -98,7 +102,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
 <FilterBar
         keep={{ country: searchParams.country }}
         clearHref="/clients"
-        active={countActive(searchParams, ["q", "bu", "territory", "type", "stage", "owner", "status"], { status: "ACTIVE" })}
+        active={countActive(searchParams, ["q", "bu", "industry", "territory", "type", "stage", "owner", "status"], { status: "ACTIVE" })}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={searchParams.q} placeholder="Name, short code or city" className="input" />
@@ -115,6 +119,16 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
             </select>
           </FilterField>
         )}
+        <FilterField label="Industry">
+          <select name="industry" defaultValue={searchParams.industry ?? ""} className="input">
+            <option value="">All</option>
+            {INDUSTRIES.map((i) => (
+              <option key={i}>{i}</option>
+            ))}
+            {searchParams.industry && searchParams.industry !== "-" && !(INDUSTRIES as readonly string[]).includes(searchParams.industry) && <option>{searchParams.industry}</option>}
+            <option value="-">Not set</option>
+          </select>
+        </FilterField>
         {territories.length > 0 && (
           <FilterField label="Territory">
             <select name="territory" defaultValue={searchParams.territory ?? ""} className="input">
@@ -146,6 +160,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                 {BD_STAGE_LABELS[s]}
               </option>
             ))}
+            <option value="-">Not set</option>
           </select>
         </FilterField>
         <FilterField label="Account owner">
@@ -162,6 +177,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
           <select name="status" defaultValue={status} className="input">
             <option value="ACTIVE">Active</option>
             <option value="PENDING_REVIEW">Pending</option>
+            <option value="CURRENT">Active &amp; pending</option>
             <option value="INACTIVE">Inactive</option>
             <option value="ALL">All</option>
           </select>
