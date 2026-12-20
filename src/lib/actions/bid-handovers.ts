@@ -9,6 +9,8 @@ import { isAdmin, isSuperAdmin, requireUser, type SessionUser } from "@/lib/auth
 import { isOpenStage } from "@/lib/bids";
 import { assertClientName } from "@/lib/client-names";
 import { FormError, int, str, toFormError } from "@/lib/form";
+import { handoverDeciders, mailHandover } from "@/lib/bid-handovers";
+import { appUrl, button, esc } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { systemLogClientAdded } from "@/lib/system-log";
 
@@ -70,13 +72,11 @@ export async function requestHandover(bidId: number, _: ActionState, fd: FormDat
       to: unit.name,
       handoverId: row.id,
     });
-    const admins = await db
-      .selectDistinct({ id: schema.users.id })
-      .from(schema.users)
-      .innerJoin(schema.userBusinessUnits, eq(schema.userBusinessUnits.userId, schema.users.id))
-      .where(and(eq(schema.userBusinessUnits.businessUnitId, toBuId), eq(schema.users.role, "ADMIN"), eq(schema.users.status, "ACTIVE")));
+    // The unit's Admins (the Super Admins while it has none): in-app notice, email, and the dashboard's My work
+    const deciders = await handoverDeciders(toBuId);
+    const [client] = await db.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, bid.clientId));
     await notify(
-      admins.map((a) => a.id),
+      deciders.map((a) => a.id),
       {
         kind: "BID_HANDOVER",
         title: `Bid handover: ${bid.title}`,
@@ -84,6 +84,16 @@ export async function requestHandover(bidId: number, _: ActionState, fd: FormDat
         href: "/bids/handovers",
         actorId: me.id,
       },
+    );
+    await mailHandover(
+      deciders.map((a) => a.id),
+      `Bid handover to ${unit.name}: ${bid.title}`,
+      "Bid handover waiting for you",
+      (name) =>
+        `<p>Hello ${esc(name)},</p><p>${esc(me.name)} wants to hand the bid <b>${esc(bid.title)}</b>${client ? ` (client: ${esc(client.name)})` : ""} to <b>${esc(unit.name)}</b>.</p>${
+          note ? `<p>Note: ${esc(note)}</p>` : ""
+        }<p>Accept it to choose the client record in your unit and the new owner, or decline it with a reason.</p>${button(appUrl("/bids/handovers"), "Review handover")}`,
+      me.id,
     );
     refresh(bidId);
     return { ok: `Sent to ${unit.name}. The bid stays with you until one of its Admins accepts.` };
@@ -128,6 +138,14 @@ export async function declineHandover(id: number, _: ActionState, fd: FormData):
         href: `/bids/${row.bidId}`,
         actorId: me.id,
       },
+    );
+    await mailHandover(
+      [row.requestedById, row.fromOwnerId],
+      `Handover declined: ${bid?.title ?? "bid"}`,
+      "Bid handover declined",
+      (name) =>
+        `<p>Hello ${esc(name)},</p><p>${esc(me.name)} (${esc(to)}) declined the handover of <b>${esc(bid?.title ?? "the bid")}</b>.</p><p>Reason: ${esc(reason)}</p><p>The bid stays with your unit.</p>${button(appUrl(`/bids/${row.bidId}`), "Open bid")}`,
+      me.id,
     );
     refresh(row.bidId);
     return { ok: "Declined. The bid stays with its unit." };
@@ -279,6 +297,22 @@ export async function acceptHandover(id: number, _: ActionState, fd: FormData): 
       href: `/bids/${bid.id}`,
       actorId: me.id,
     });
+    const link = button(appUrl(`/bids/${bid.id}`), "Open bid");
+    await mailHandover(
+      [row.requestedById, row.fromOwnerId, bid.originatedById],
+      `Handover accepted: ${bid.title}`,
+      "Bid handover accepted",
+      (name) =>
+        `<p>Hello ${esc(name)},</p><p>${esc(me.name)} accepted <b>${esc(bid.title)}</b> into <b>${esc(toUnit)}</b>.</p><p>The lead stays credited to you, and you can still follow the bid (read only).</p>${link}`,
+      me.id,
+    );
+    await mailHandover(
+      [ownerId],
+      `Bid assigned to you: ${bid.title}`,
+      "New bid for you",
+      (name) => `<p>Hello ${esc(name)},</p><p>${esc(me.name)} took <b>${esc(bid.title)}</b> over from ${esc(fromUnit)} and made you its owner.</p>${link}`,
+      me.id,
+    );
     refresh(bid.id);
     revalidatePath(`/clients/${from.id}`);
     revalidatePath(`/clients/${result.clientId}`);

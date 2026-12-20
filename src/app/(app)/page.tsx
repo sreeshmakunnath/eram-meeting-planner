@@ -24,6 +24,7 @@ import { usdShort } from "@/lib/bids";
 import { listApprovalDocs } from "@/lib/approval-queries";
 import { docApprovalsEnabled } from "@/lib/features";
 import { clientsToApprove } from "@/lib/client-approval";
+import { handoversToDecide } from "@/lib/bid-handovers";
 import { fmtDay, fmtPlainDate, fmtTime, involves, riyadh, STATUS_CHIP, STATUS_LABEL, todayRiyadh, visibleTo } from "@/lib/meetings";
 
 function Tile({ label, value, href }: { label: string; value: number | string; href?: string }) {
@@ -109,7 +110,7 @@ async function MyWork({ me }: { me: SessionUser }) {
   const weekStart = riyadh(new Date(Date.parse(`${today}T00:00:00Z`) - dow * 86400_000).toISOString().slice(0, 10), "00:00");
   const weekEnd = new Date(weekStart.getTime() + 7 * 86400_000);
   const now = new Date();
-  const [myGroupList, myWeek, upcoming, [briefsPending], [myActions], myOpen, team, watched, logOptions, toApprove, vendorPending, myBids, docsToSign] = await Promise.all([
+  const [myGroupList, myWeek, upcoming, [briefsPending], [myActions], myOpen, team, watched, logOptions, toApprove, vendorPending, myBids, docsToSign, handovers] = await Promise.all([
     db
       .select({ id: schema.groups.id, name: schema.groups.name })
       .from(schema.groupMembers)
@@ -152,6 +153,7 @@ async function MyWork({ me }: { me: SessionUser }) {
     vendorRegsPendingWith(me.id),
     bidMix(me, yearAgo(today), me.id), // bids I own or am on the team of
     docApprovalsEnabled() ? listApprovalDocs(me, "waiting") : [],
+    handoversToDecide(me),
   ]);
   const myOverdue = myOpen.filter((t) => t.overdue);
   const in7 = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400_000).toISOString().slice(0, 10);
@@ -184,6 +186,28 @@ async function MyWork({ me }: { me: SessionUser }) {
                   <div className="truncate text-xs text-slate-500">
                     {[c.country, c.addedBy && `by ${c.addedBy}`, fmtDateTime(c.createdAt)].filter(Boolean).join(" · ")}
                   </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {handovers.length > 0 && (
+        <section className="card mb-4 border-amber-200 bg-amber-50/50 px-4 py-3">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h3 className="font-semibold text-amber-900">
+              Bid handovers waiting for you <span className="ml-1 rounded-full bg-amber-200 px-2 py-0.5 text-xs">{handovers.length === 50 ? "50+" : handovers.length}</span>
+            </h3>
+            <Link href="/bids/handovers" className="link text-sm">
+              Accept or decline →
+            </Link>
+          </div>
+          <ul className="flex gap-2 overflow-x-auto pb-1">
+            {handovers.slice(0, 12).map((x) => (
+              <li key={x.id} className="shrink-0">
+                <Link href="/bids/handovers" className="block w-56 rounded-md border border-amber-200 bg-white px-3 py-2 text-sm hover:border-amber-400">
+                  <div className="truncate font-medium text-navy">{x.bidTitle}</div>
+                  <div className="truncate text-xs text-slate-500">{[`${x.fromUnit} → ${x.toUnit}`, x.requestedBy && `by ${x.requestedBy}`, fmtDateTime(x.createdAt)].filter(Boolean).join(" · ")}</div>
                 </Link>
               </li>
             ))}

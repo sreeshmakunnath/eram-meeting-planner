@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { bidVisibleTo } from "@/lib/access";
 import { isAdmin, isSuperAdmin, type SessionUser } from "@/lib/auth";
 import { clientNameMatches } from "@/lib/client-names";
+import { sendMail } from "@/lib/mail";
 
 const h = schema.bidHandovers;
 const fromBu = alias(schema.businessUnits, "from_bu");
@@ -180,3 +181,34 @@ export function bidsHandedFromClient(me: SessionUser, clientId: number) {
     .where(and(eq(h.fromClientId, clientId), eq(h.status, "ACCEPTED"), sql`${schema.bids.clientId} <> ${clientId}`, bidVisibleTo(me)))
     .orderBy(desc(h.decidedAt));
 }
+
+/** Who decides a handover into a unit: its active Admins, or the Super Admins while the unit has no Admin. */
+export async function handoverDeciders(toBuId: number) {
+  const u = schema.users;
+  const admins = await db
+    .selectDistinct({ id: u.id, email: u.email, fullName: u.fullName })
+    .from(u)
+    .innerJoin(schema.userBusinessUnits, eq(schema.userBusinessUnits.userId, u.id))
+    .where(and(eq(schema.userBusinessUnits.businessUnitId, toBuId), eq(u.role, "ADMIN"), eq(u.status, "ACTIVE")));
+  if (admins.length) return admins;
+  return db.select({ id: u.id, email: u.email, fullName: u.fullName }).from(u).where(and(eq(u.role, "SUPER_ADMIN"), eq(u.status, "ACTIVE")));
+}
+
+/** Emails each active person (one message each, addressed by name). Never fails the action. */
+export async function mailHandover(userIds: (number | null | undefined)[], subject: string, title: string, body: (name: string) => string, skip?: number) {
+  const ids = [...new Set(userIds.filter((x): x is number => !!x && x !== skip))];
+  if (!ids.length) return;
+  try {
+    const people = await db
+      .select({ email: schema.users.email, fullName: schema.users.fullName })
+      .from(schema.users)
+      .where(and(inArray(schema.users.id, ids), eq(schema.users.status, "ACTIVE")));
+    for (const p of people) await sendMail(p.email, subject, title, body(p.fullName));
+  } catch (e) {
+    console.error("handover mail failed", subject, e);
+  }
+}
+
+/** Waiting handovers the person can accept, for the dashboard's My work tab. */
+export const handoversToDecide = (me: SessionUser) =>
+  isAdmin(me) ? base().where(and(eq(h.status, "PENDING"), decidesFor(me))).orderBy(asc(h.createdAt)).limit(50) : Promise.resolve([]);
