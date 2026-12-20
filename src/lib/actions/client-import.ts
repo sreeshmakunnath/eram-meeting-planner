@@ -11,6 +11,7 @@ import { cleanClientName, looksLike } from "@/lib/client-names";
 import { isEmail } from "@/lib/form";
 import { BD_STAGES, CLIENT_STATUSES, CLIENT_TYPES, parseBdStage } from "@/lib/queries";
 import { norm, text } from "@/lib/xl-read";
+import { normalizeIndustry } from "@/lib/industries";
 
 type Issue = { row: number; client: string; message: string };
 export type ClientImportResult = {
@@ -182,7 +183,11 @@ export async function importClients(_: ClientImportResult | undefined, fd: FormD
       if (v && f[k] === undefined) f[k] = v;
     };
     setText("shortCode", values.shortCode);
-    setText("industry", values.industry);
+    if (values.industry && f.industry === undefined) {
+      const i = normalizeIndustry(values.industry);
+      f.industry = i ?? values.industry;
+      if (!i) warnings.push({ row: r, client: name, message: `Industry "${values.industry}" isn't one of the listed industries; it was saved as written.` });
+    }
     setText("country", values.country);
     setText("city", values.city);
     setText("targetBatch", values.targetBatch);

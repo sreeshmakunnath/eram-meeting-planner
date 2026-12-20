@@ -46,6 +46,8 @@ export async function ClientForm({ me, client, limited = false }: { me: SessionU
             {INDUSTRIES.map((i) => (
               <option key={i}>{i}</option>
             ))}
+            {/* An industry from before the current list stays selected until someone picks a new one */}
+            {client?.industry && !(INDUSTRIES as readonly string[]).includes(client.industry) && <option value={client.industry}>{client.industry} (old)</option>}
           </select>
         </Field>
         <Field label="Country *">

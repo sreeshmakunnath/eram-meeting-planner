@@ -11,6 +11,7 @@ import { isAdmin, isSuperAdmin, requireAdmin, requireSuperAdmin, requireUser, ty
 import { FormError, int, ints, isEmail, req, str, toFormError } from "@/lib/form";
 import { assertClientName, clientNameMatches, type ClientNameMatches } from "@/lib/client-names";
 import { BD_STAGES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/queries";
+import { normalizeIndustry } from "@/lib/industries";
 import { systemLogClientAdded } from "@/lib/system-log";
 import { notifyClientDecision, notifyClientPending } from "@/lib/client-approval";
 
@@ -24,7 +25,7 @@ function readClient(fd: FormData) {
     name: req(fd, "name", "Client name"),
     shortCode: str(fd, "shortCode"),
     type,
-    industry: str(fd, "industry"),
+    industry: normalizeIndustry(str(fd, "industry")) ?? str(fd, "industry"),
     country: req(fd, "country", "Country"),
     city: str(fd, "city"),
     website,

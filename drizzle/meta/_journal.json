@@ -267,6 +267,13 @@
       "when": 1797771129437,
       "tag": "0037_client_territory",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797772523349,
+      "tag": "0038_client_industries",
+      "breakpoints": true
     }
   ]
 }

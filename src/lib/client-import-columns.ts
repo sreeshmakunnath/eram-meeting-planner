@@ -24,9 +24,9 @@ export type ClientField =
 
 export const CLIENT_IMPORT_COLUMNS: { key: ClientField; header: string; aliases: string[]; width: number; max?: number; help: string }[] = [
   { key: "client", header: "Client *", aliases: ["client", "clientname", "company", "companyname", "name"], width: 30, max: 150, help: "Company name. Required. Repeat it on extra rows to add more contacts." },
-  { key: "shortCode", header: "Short code", aliases: ["shortcode", "code"], width: 12, max: 10, help: "Optional abbreviation, e.g. L&T. Up to 10 characters." },
+  { key: "shortCode", header: "Short code", aliases: ["shortcode", "code"], width: 12, max: 10, help: "Optional, typed by you, e.g. L&T. Up to 10 characters. The client code (CL-…) is created automatically." },
   { key: "type", header: "Type", aliases: ["type", "clienttype"], width: 12, help: "Client, Prospect, Partner or Vendor. Empty = Prospect." },
-  { key: "industry", header: "Industry", aliases: ["industry", "sector"], width: 18, max: 100, help: "Free text, e.g. Oil & gas, EPC." },
+  { key: "industry", header: "Industry", aliases: ["industry", "sector"], width: 18, max: 100, help: "One of the listed industries, e.g. EPC & Construction. Detailed descriptions such as Operator (IOC) or Refining (base oils) are matched to their industry." },
   { key: "country", header: "Country *", aliases: ["country"], width: 16, max: 100, help: "Required for new clients." },
   { key: "city", header: "City", aliases: ["city", "location"], width: 16, max: 100, help: "" },
   { key: "website", header: "Website", aliases: ["website", "web", "url"], width: 26, max: 200, help: "https:// is added if missing." },

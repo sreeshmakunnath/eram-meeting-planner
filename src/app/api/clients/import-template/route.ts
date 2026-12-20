@@ -21,7 +21,7 @@ export async function GET() {
     status: { title: "Status", values: ["Active", "Inactive", "Pending review"], strict: true },
     businessUnits: { title: "Business unit", values: bus.map((b) => b.name), strict: true },
     owner: { title: "Account owner", values: users.map((u) => u.email), strict: false }, // a name or username works too
-    industry: { title: "Industry (suggestions)", values: INDUSTRIES, strict: false },
+    industry: { title: "Industry", values: [...INDUSTRIES], strict: false },
   };
 
   const buf = await buildImportTemplate({
@@ -35,6 +35,9 @@ export async function GET() {
       "• Clients already in the planner (same name, any capitals) are updated: filled-in cells overwrite, empty cells leave the current value. New contacts are added, never removed; an existing client stays in its business unit.",
       '• Names that look like an existing client ("Sabbic" vs "SABIC", "L & T" vs "Larsen & Toubro (L&T)") are held back as possible duplicates. Fix the name, or tick "Import near-matches as new clients".',
       "• Business unit: the one unit the client belongs to, picked from the list. It is used for new clients.",
+      "• Short code: optional, typed by you (e.g. L&T, NMDC). The client code (e.g. CL-ENG-0007) is created automatically: don't add a column for it.",
+      "• Industry: pick from the list. Detailed descriptions such as Operator (IOC) or Refining (base oils) are matched to their industry; anything else is saved as written, with a warning.",
+      "• BD stage: Not started, Phase 1 to Phase 4, or Lost / On hold. Territory: free text; use the same spelling for the same territory.",
       "• Account owner: a user's email (dropdown), username or full name. They must be a member of the client's business unit.",
       "• Hover over a header for a hint. The Lists sheet shows the allowed values.",
       "• In the planner, use Check file first: it reports every problem without saving anything.",

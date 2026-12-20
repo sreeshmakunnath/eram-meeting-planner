@@ -82,7 +82,7 @@ const STAGE_WORDS: [RegExp, BdStage][] = [
 ];
 export const parseBdStage = (s: string): BdStage | undefined =>
   BD_STAGES.find((v) => v.toLowerCase() === s.trim().toLowerCase()) ?? STAGE_WORDS.find(([re]) => re.test(s))?.[1];
-export const INDUSTRIES = ["Oil & gas", "EPC", "Petrochemicals", "Marine & offshore", "Government", "Construction", "Manufacturing", "Other"];
+export { INDUSTRIES } from "./industries";
 
 /**
  * Clients a bid can be for: active or pending clients the person can see that are in at least one of their
