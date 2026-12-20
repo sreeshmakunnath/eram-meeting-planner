@@ -115,6 +115,9 @@ export default async function EditUserPage(props: { params: Promise<{ id: string
           <>
             <Badge tone={user.status === "ACTIVE" ? "green" : "gray"}>{user.status === "ACTIVE" ? "Active" : "Inactive"}</Badge>
             {locked && <Badge tone="red">Locked</Badge>}
+            <Link href={`/people/${user.id}`} className="btn-secondary">
+              Profile &amp; activity
+            </Link>
             {!user.passwordHash && <Badge tone="amber">Password not set</Badge>}
           </>
         }

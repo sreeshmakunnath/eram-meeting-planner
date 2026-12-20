@@ -112,6 +112,7 @@ export function Sidebar({
         { href: "/reports/client-status", label: "Client status" },
         { href: "/reports/target-schedule", label: "BD tracker" },
         { href: "/reports/tasks", label: "Task report" },
+        { href: "/people", label: "People" },
       ],
     },
     ...(notUser
