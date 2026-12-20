@@ -680,6 +680,7 @@ export type User = typeof users.$inferSelect;
 export type Group = typeof groups.$inferSelect;
 export type Client = typeof clients.$inferSelect;
 export type Bid = typeof bids.$inferSelect;
+export type Contract = typeof contracts.$inferSelect;
 
 /** In-app notifications: saved for every event that also emails a user, so nothing depends on SMTP. */
 export const notifications = pgTable(
@@ -918,11 +919,15 @@ export const bids = pgTable(
     closedAt: timestamp("closed_at", { withTimezone: true }),
     notes: text("notes"),
     createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    /** Who found the lead, and their unit at the time: BD credit, kept when the bid is handed to another unit. */
+    originatedById: integer("originated_by_id").references(() => users.id, { onDelete: "set null" }),
+    originBuId: integer("origin_bu_id").references(() => businessUnits.id),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     index("bids_bu_idx").on(t.businessUnitId),
+    index("bids_originated_by_idx").on(t.originatedById),
     index("bids_client_idx").on(t.clientId),
     index("bids_project_idx").on(t.projectId),
     index("bids_owner_idx").on(t.ownerId),
@@ -968,6 +973,49 @@ export const bidTeam = pgTable(
   (t) => [primaryKey({ columns: [t.bidId, t.userId] }), index("bid_team_user_idx").on(t.userId)],
 );
 
+export const bidHandoverStatusEnum = pgEnum("bid_handover_status", ["PENDING", "ACCEPTED", "DECLINED", "CANCELLED"]);
+
+/**
+ * A bid handed from one business unit to another (e.g. BD to the delivering unit). The receiving unit's Admin
+ * accepts it, picks the client record in their unit (or has one created) and the new owner.
+ */
+export const bidHandovers = pgTable(
+  "bid_handovers",
+  {
+    id: serial("id").primaryKey(),
+    bidId: integer("bid_id")
+      .notNull()
+      .references(() => bids.id, { onDelete: "cascade" }),
+    status: bidHandoverStatusEnum("status").default("PENDING").notNull(),
+    fromBuId: integer("from_bu_id")
+      .notNull()
+      .references(() => businessUnits.id),
+    fromOwnerId: integer("from_owner_id").references(() => users.id, { onDelete: "set null" }),
+    fromClientId: integer("from_client_id")
+      .notNull()
+      .references(() => clients.id),
+    toBuId: integer("to_bu_id")
+      .notNull()
+      .references(() => businessUnits.id),
+    toClientId: integer("to_client_id").references(() => clients.id),
+    toOwnerId: integer("to_owner_id").references(() => users.id, { onDelete: "set null" }),
+    note: text("note"),
+    decisionNote: text("decision_note"),
+    requestedById: integer("requested_by_id").references(() => users.id, { onDelete: "set null" }),
+    decidedById: integer("decided_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("bid_handovers_bid_idx").on(t.bidId),
+    index("bid_handovers_to_bu_idx").on(t.toBuId, t.status),
+    index("bid_handovers_from_client_idx").on(t.fromClientId),
+    uniqueIndex("bid_handovers_one_pending_idx")
+      .on(t.bidId)
+      .where(sql`status = 'PENDING'`),
+  ],
+);
+
 export const bidDocuments = pgTable(
   "bid_documents",
   {
@@ -981,6 +1029,73 @@ export const bidDocuments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("bid_documents_bid_idx").on(t.bidId)],
+);
+
+// ---------- contracts (awarded work, one per won bid) ----------
+
+export const contractStatusEnum = pgEnum("contract_status", ["AWARDED", "MOBILISING", "ACTIVE", "SUSPENDED", "COMPLETED", "TERMINATED"]);
+export const priceStructureEnum = pgEnum("price_structure", ["RATE_PER_HEAD", "LUMP_SUM", "UNIT_RATES", "COST_PLUS"]);
+export const contractDocKindEnum = pgEnum("contract_doc_kind", ["CONTRACT", "AWARD_LETTER", "PO", "AMENDMENT", "OTHER"]);
+
+/**
+ * An awarded contract, created from a won bid. The client, business unit and who may see or edit it all come
+ * from the bid (a contract has the same audience as its bid), so they aren't stored here. All amounts in USD.
+ */
+export const contracts = pgTable(
+  "contracts",
+  {
+    id: serial("id").primaryKey(),
+    bidId: integer("bid_id")
+      .notNull()
+      .unique()
+      .references(() => bids.id),
+    title: varchar("title", { length: 200 }).notNull(),
+    contractNo: varchar("contract_no", { length: 100 }),
+    poNo: varchar("po_no", { length: 100 }),
+    status: contractStatusEnum("status").default("AWARDED").notNull(),
+    awardedValue: usdAmount("awarded_value"),
+    priceStructure: priceStructureEnum("price_structure"),
+    retentionPct: numeric("retention_pct", { precision: 5, scale: 2, mode: "number" }),
+    paymentTerms: text("payment_terms"),
+    /** Date of the award letter or contract. */
+    awardDate: date("award_date", { mode: "string" }),
+    startDate: date("start_date", { mode: "string" }),
+    endDate: date("end_date", { mode: "string" }),
+    /** Optional extension the client may take up. */
+    optionMonths: integer("option_months"),
+    completedDate: date("completed_date", { mode: "string" }),
+    plannedHeadcount: integer("planned_headcount"),
+    rotation: boolean("rotation").default(false).notNull(),
+    /** e.g. 28/28 */
+    rotationPattern: varchar("rotation_pattern", { length: 20 }),
+    notes: text("notes"),
+    createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("contracts_status_idx").on(t.status, t.endDate)],
+);
+
+/** Files on a contract (the signed contract, award letter, PO, amendments…), kept in file storage. */
+export const contractDocuments = pgTable(
+  "contract_documents",
+  {
+    id: serial("id").primaryKey(),
+    contractId: integer("contract_id")
+      .notNull()
+      .references(() => contracts.id, { onDelete: "cascade" }),
+    kind: contractDocKindEnum("kind").notNull(),
+    /** What it is, e.g. "Signed contract" or "Amendment 2". */
+    name: varchar("name", { length: 200 }).notNull(),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    storageKey: varchar("storage_key", { length: 300 }).notNull().unique(),
+    mimeType: varchar("mime_type", { length: 100 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: varchar("sha256", { length: 64 }).notNull(),
+    uploadedById: integer("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("contract_documents_contract_idx").on(t.contractId)],
 );
 
 // =====================================================================

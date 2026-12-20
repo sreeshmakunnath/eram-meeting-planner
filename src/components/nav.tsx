@@ -68,6 +68,7 @@ export function Sidebar({
       items: [
         { href: "/clients", label: "Clients" },
         { href: "/bids", label: "Bids" },
+        { href: "/contracts", label: "Contracts" },
         {
           href: "/reports/vendor-registrations",
           label: "Client vendor registrations",

@@ -19,6 +19,7 @@ export type NotificationKind =
   | "BID_ASSIGNED"
   | "BIDS_TO_TRANSFER"
   | "BID_TEAM"
+  | "BID_HANDOVER"
   | "VENDOR_APP_SUBMITTED"
   | "VENDOR_APP_ASSIGNED"
   | "VENDOR_APP_RESUBMITTED"

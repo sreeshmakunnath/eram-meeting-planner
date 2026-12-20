@@ -24,6 +24,8 @@ import { SharingFields } from "./sharing-fields";
 import { VendorRegistrations, type VendorReg } from "./vendor-registrations";
 import { BidsSummary, BidsTab, loadClientBids, loadClientProjects } from "./client-bids";
 import { addProject, deleteProject, updateProject } from "@/lib/actions/projects";
+import { bidsHandedFromClient } from "@/lib/bid-handovers";
+import { BID_STAGE_LABEL, BID_STAGE_TONE, usd } from "@/lib/bids";
 
 const messages: Record<string, { tone: "ok" | "error"; text: string }> = {
   saved: { tone: "ok", text: "Client saved." },
@@ -162,6 +164,7 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
   const vendorRegs: VendorReg[] = tab === "vendor" ? await loadVendorRegs(id, me.id, editable) : [];
   const vendorCount = await db.$count(schema.vendorRegistrations, eq(schema.vendorRegistrations.clientId, id));
   const bids = await loadClientBids(me, id); // only bids in the viewer's business units
+  const handedBids = tab === "bids" ? await bidsHandedFromClient(me, id) : [];
   const projects = tab === "bids" ? await loadClientProjects(id) : [];
   const editableProjects = projects.filter((p) => editable || p.createdById === me.id);
   const possibleDuplicates = allClients.filter((c) => isSimilar(c.name, client.name));
@@ -548,6 +551,27 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
               updateProject={Object.fromEntries(editableProjects.map((p) => [p.id, updateProject.bind(null, id, p.id)]))}
               deleteProject={Object.fromEntries(editableProjects.map((p) => [p.id, deleteProject.bind(null, id, p.id)]))}
             />
+          )}
+          {tab === "bids" && handedBids.length > 0 && (
+            <section className="card mt-4">
+              <h3 className="border-b border-slate-100 px-4 py-2.5 font-semibold text-navy">Handed over to other units</h3>
+              <ul className="divide-y divide-slate-100 text-sm">
+                {handedBids.map((b) => (
+                  <li key={b.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                    <span className="min-w-0">
+                      <Link href={`/bids/${b.id}`} className="link block truncate font-medium">
+                        {b.title}
+                      </Link>
+                      <span className="text-xs text-slate-500">
+                        To {b.toUnit}
+                        {b.at ? ` · ${fmtDateTime(b.at)}` : ""} · {usd(b.value)}
+                      </span>
+                    </span>
+                    <Badge tone={BID_STAGE_TONE[b.stage]}>{BID_STAGE_LABEL[b.stage]}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
           {tab === "vendor" && <VendorRegistrations clientId={id} regs={vendorRegs} manage={editable} people={viewers} />}
 

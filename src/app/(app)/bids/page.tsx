@@ -6,6 +6,7 @@ import { Badge, Empty, Notice, PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
 import { bidVisibleTo } from "@/lib/access";
 import { myBids } from "@/lib/bid-stats";
+import { incomingCount } from "@/lib/bid-handovers";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
 import {
   BAND_LABEL,
@@ -88,7 +89,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
 
   // Filter choices come only from bids the person can see
   const visible = bidVisibleTo(me);
-  const [rows, owners, clientChoices, bus] = await Promise.all([
+  const [rows, owners, clientChoices, bus, handoversWaiting] = await Promise.all([
     db
       .select({
         id: b.id,
@@ -126,6 +127,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
       .from(schema.businessUnits)
       .where(isSuperAdmin(me) ? undefined : inArray(schema.businessUnits.id, me.buIds.length ? me.buIds : [0]))
       .orderBy(asc(schema.businessUnits.name)),
+    incomingCount(me),
   ]);
 
   const today = todayRiyadh();
@@ -183,6 +185,9 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
                 Dashboard
               </Link>
             )}
+            <Link href="/bids/handovers" className="btn-secondary">
+              Handovers{handoversWaiting ? ` (${handoversWaiting})` : ""}
+            </Link>
             <PdfButton title="Bid report" />
             <Link href="/bids/new" className="btn-primary">
               New bid

@@ -239,6 +239,20 @@
       "when": 1797143148084,
       "tag": "0033_document_approvals",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797513639517,
+      "tag": "0034_contracts",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797753535412,
+      "tag": "0035_bid_handovers",
+      "breakpoints": true
     }
   ]
 }

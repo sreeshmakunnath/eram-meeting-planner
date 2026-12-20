@@ -229,8 +229,27 @@ export function bidVisibleTo(me: SessionUser): SQL | undefined {
     sql`${b.ownerId} in ${teamOf(me.id)}`,
     exists(db.select(one).from(schema.clients).where(and(eq(schema.clients.id, b.clientId), eq(schema.clients.accountOwnerId, me.id)))),
     isAdmin(me) && me.buIds.length ? inArray(b.businessUnitId, me.buIds) : undefined,
+    // Handed over to another unit: the person who found the lead, their managers and the Admins of the unit it
+    // came from keep a read-only view (edit rights need the bid's own unit)
+    and(
+      or(
+        eq(b.originatedById, me.id),
+        sql`${b.originatedById} in ${teamOf(me.id)}`,
+        isAdmin(me) && me.buIds.length ? inArray(b.originBuId, me.buIds) : undefined,
+      ),
+      handedOver(),
+    ),
   )!;
 }
+
+/** The bid was accepted by another unit (correlated with the bids row in the query). */
+const handedOver = () =>
+  exists(
+    db
+      .select(one)
+      .from(schema.bidHandovers)
+      .where(and(eq(schema.bidHandovers.bidId, schema.bids.id), eq(schema.bidHandovers.status, "ACCEPTED"))),
+  );
 
 /** The user is on the bid's team (correlated with the bids row in the query). */
 const onBidTeam = (userId: number) =>

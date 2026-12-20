@@ -7,8 +7,11 @@ import { allowedBuIds, bidVisibleTo, canControlBid, canEditBid, contactVisibleTo
 import { addBidDocument, deleteBid, removeBidDocument, addBidTeamMember, removeBidTeamMember } from "@/lib/actions/bids";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { requireUser } from "@/lib/auth";
+import { cancelHandover, requestHandover } from "@/lib/actions/bid-handovers";
+import { handoverLog } from "@/lib/bid-handovers";
 import { bidHistory, MIN_HISTORY } from "@/lib/bid-history";
 import { BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_TYPE_LABEL, isOpenStage, usd, weighted } from "@/lib/bids";
+import { contractBadge } from "@/lib/contracts";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
 import { activeBusinessUnits, activeUsers, bidClientOptions, clientOptions, projectOptions } from "@/lib/queries";
 import { CommercialForm, OverviewForm, StageForm } from "./bid-forms";
@@ -77,6 +80,28 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
       .orderBy(asc(schema.bidDocuments.createdAt)),
   ]);
   const projects = tab === "overview" ? await projectOptions(clients.map((c) => c.id)) : [];
+  const [handovers, [origin]] = await Promise.all([
+    handoverLog(id),
+    bid.originatedById
+      ? db
+          .select({ person: schema.users.fullName, unit: schema.businessUnits.name })
+          .from(schema.users)
+          .leftJoin(schema.businessUnits, eq(schema.businessUnits.id, bid.originBuId ?? 0))
+          .where(eq(schema.users.id, bid.originatedById))
+      : Promise.resolve([]),
+  ]);
+  const pending = handovers.find((x) => x.status === "PENDING");
+  const handedOver = handovers.some((x) => x.status === "ACCEPTED");
+  const [contract] = await db
+    .select({
+      id: schema.contracts.id,
+      title: schema.contracts.title,
+      contractNo: schema.contracts.contractNo,
+      status: schema.contracts.status,
+      endDate: schema.contracts.endDate,
+    })
+    .from(schema.contracts)
+    .where(eq(schema.contracts.bidId, id));
   // Units the bid can move to: the person's own, plus the one it is in
   const allowed = allowedBuIds(me, allBus.map((b) => b.id));
   const units = allBus.filter((b) => allowed.includes(b.id) || b.id === bid.businessUnitId).map((b) => ({ id: b.id, name: b.name }));
@@ -112,6 +137,22 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
         }
       />
       {sp.msg === "denied" && <Notice tone="error">Only the bid owner, the owner&apos;s managers and the unit&apos;s Admins can do that.</Notice>}
+      {sp.msg === "has-contract" && <Notice tone="error">This bid has a contract, so it can&apos;t be deleted. Delete the contract first.</Notice>}
+      {pending && (
+        <Notice tone="info">
+          <span className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Handover to <b>{pending.toUnit}</b> waiting for its Admins to accept (asked by {pending.requestedBy ?? "someone"} on{" "}
+              {fmtDateTime(pending.createdAt)}). The bid stays here until then.
+            </span>
+            {(control || pending.requestedById === me.id) && (
+              <form action={cancelHandover.bind(null, pending.id)}>
+                <button className="btn-secondary">Cancel handover</button>
+              </form>
+            )}
+          </span>
+        </Notice>
+      )}
 
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-5">
         <div className="card p-4">
@@ -168,7 +209,10 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
               { href: `${base}?tab=activity`, label: "Activity" },
             ]}
           />
-          {!canEdit && <p className="mb-3 text-xs text-slate-500">Read only: the bid owner, the bid team, the owner&apos;s managers and the unit&apos;s Admins can edit it.</p>}
+          {!canEdit && handedOver && bid.businessUnitId !== bid.originBuId && (
+            <p className="mb-3 text-xs text-slate-500">Read only: this bid was handed over to {unit?.name}. You can follow it; its new owner and that unit&apos;s team keep it up to date.</p>
+          )}
+          {!canEdit && !(handedOver && bid.businessUnitId !== bid.originBuId) && <p className="mb-3 text-xs text-slate-500">Read only: the bid owner, the bid team, the owner&apos;s managers and the unit&apos;s Admins can edit it.</p>}
           {canEdit && !control && <p className="mb-3 text-xs text-slate-500">You&apos;re on the bid team: you can edit the details, but the client, owner and project stay with the owner.</p>}
           {tab === "overview" && (
             <OverviewForm
@@ -259,6 +303,30 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
         </div>
         <aside className="space-y-4 xl:col-span-3 xl:pt-12">
           <StageForm bid={bid} canEdit={canEdit} />
+          {(bid.stage === "WON" || contract) && (
+            <section className="card p-4 text-sm">
+              <h3 className="mb-2 font-semibold text-navy">Contract</h3>
+              {contract ? (
+                <>
+                  <Link href={`/contracts/${contract.id}`} className="link font-medium">
+                    {contract.contractNo ?? contract.title}
+                  </Link>
+                  <div className="mt-1.5">
+                    <Badge tone={contractBadge(contract).tone}>{contractBadge(contract).label}</Badge>
+                  </div>
+                </>
+              ) : canEdit ? (
+                <>
+                  <p className="mb-3 text-slate-600">This bid is won. Record the contract to track the awarded work and keep its documents.</p>
+                  <Link href={`/contracts/new?bid=${id}`} className="btn-primary">
+                    Create contract
+                  </Link>
+                </>
+              ) : (
+                <p className="text-slate-500">No contract recorded yet.</p>
+              )}
+            </section>
+          )}
           <section className="card p-4 text-sm">
             <h3 className="mb-2 font-semibold text-navy">Bid team</h3>
             <ul className="divide-y divide-slate-100">
@@ -299,6 +367,66 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
             )}
             <p className="mt-2 text-xs text-slate-500">Team members see and edit this bid. Only people in {unit?.name ?? "the bid's unit"} can be added; their managers don&apos;t get access.</p>
           </section>
+          {(origin || handovers.length > 0) && (
+            <section className="card p-4 text-sm">
+              <h3 className="mb-2 font-semibold text-navy">Lead origin</h3>
+              {origin && (
+                <p className="text-slate-700">
+                  Originated by <b>{origin.person}</b>
+                  {origin.unit ? ` · ${origin.unit}` : ""}
+                </p>
+              )}
+              {handovers.length > 0 && (
+                <ul className="mt-2 space-y-2 border-t border-slate-100 pt-2">
+                  {handovers.map((x) => (
+                    <li key={x.id}>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-700">
+                          {x.fromUnit} → {x.toUnit}
+                        </span>
+                        <Badge tone={x.status === "ACCEPTED" ? "green" : x.status === "PENDING" ? "amber" : "gray"}>{labelize(x.status)}</Badge>
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        Asked by {x.requestedBy ?? "—"} · {fmtDateTime(x.createdAt)}
+                        {x.decidedAt && (
+                          <>
+                            <br />
+                            {labelize(x.status)} by {x.decidedBy ?? "—"} · {fmtDateTime(x.decidedAt)}
+                            {x.toOwner && x.status === "ACCEPTED" ? ` · new owner ${x.toOwner}` : ""}
+                          </>
+                        )}
+                      </div>
+                      {x.note && <div className="text-xs text-slate-600">Note: {x.note}</div>}
+                      {x.decisionNote && <div className="text-xs text-slate-600">Reply: {x.decisionNote}</div>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+          {control && open && !pending && (
+            <details className="card p-4 text-sm">
+              <summary className="cursor-pointer font-semibold text-navy">Hand over to another unit…</summary>
+              <ActionForm action={requestHandover.bind(null, id)} className="mt-3 space-y-2">
+                <select name="toBuId" className="input" required defaultValue="">
+                  <option value="">Business unit…</option>
+                  {allBus
+                    .filter((u) => u.id !== bid.businessUnitId)
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name}
+                      </option>
+                    ))}
+                </select>
+                <textarea name="note" className="input" rows={2} maxLength={1000} placeholder="Note for the receiving unit (optional)" />
+                <SubmitButton variant="secondary">Send handover</SubmitButton>
+                <p className="text-xs text-slate-500">
+                  An Admin of that unit accepts it, matches the client in their unit (or adds it) and picks the new owner. You keep the credit and a read-only
+                  view.
+                </p>
+              </ActionForm>
+            </details>
+          )}
           {bid.closedReason && !open && (
             <section className="card p-4 text-sm">
               <h3 className="mb-1 font-semibold text-navy">Reason</h3>

@@ -141,6 +141,9 @@ export async function createBid(_: ActionState, fd: FormData): Promise<ActionSta
       createdById: me.id,
     };
     data.ownerId = await checkOwner(data.ownerId ?? null, data.businessUnitId);
+    // The lead is credited to its first owner and unit, and stays so if the bid is handed to another unit
+    data.originatedById = data.ownerId;
+    data.originBuId = data.businessUnitId;
     checkDates(data);
     data.projectId = await resolveBidProject(me, clientId, fd);
     const [bid] = await db.insert(schema.bids).values(data).returning({ id: schema.bids.id });
@@ -304,6 +307,10 @@ export async function changeBidStage(id: number, _: ActionState, fd: FormData): 
     if (submittedDate && submittedDate < before.issueDate) throw new FormError("Submission date can't be before the issue date.");
     if (NEEDS_REASON.includes(stage) && !reason) throw new FormError(`Give a reason for "${BID_STAGE_LABEL[stage]}".`);
     if (stage === "WON") band = "P100";
+    if (before.stage === "WON" && stage !== "WON") {
+      const [contract] = await db.select({ id: schema.contracts.id }).from(schema.contracts).where(eq(schema.contracts.bidId, id));
+      if (contract) throw new FormError("This bid has a contract, so it stays Won. Delete the contract first if the award was withdrawn.");
+    }
     const closed = !isOpenStage(stage);
     const data: Partial<BidInsert> = {
       stage,
@@ -330,14 +337,20 @@ export async function changeBidStage(id: number, _: ActionState, fd: FormData): 
 export async function deleteBid(id: number) {
   const me = await requireUser();
   let ok = false;
+  let hasContract = false;
   try {
     const bid = await loadForControl(me, id);
+    const [contract] = await db.select({ id: schema.contracts.id }).from(schema.contracts).where(eq(schema.contracts.bidId, id));
+    if (contract) {
+      hasContract = true;
+      throw new Error("has a contract");
+    }
     await db.delete(schema.bids).where(eq(schema.bids.id, id));
     await audit(me.id, "BID_DELETED", "bid", id, { title: bid.title, stage: bid.stage });
     ok = true;
   } catch {}
   revalidatePath("/bids");
-  redirect(ok ? "/bids?msg=deleted" : `/bids/${id}?msg=denied`);
+  redirect(ok ? "/bids?msg=deleted" : `/bids/${id}?msg=${hasContract ? "has-contract" : "denied"}`);
 }
 
 const isLink = (s: string) => /^https?:\/\/\S+$/i.test(s);
