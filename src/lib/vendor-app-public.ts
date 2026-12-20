@@ -76,22 +76,33 @@ export const turnstileSiteKey = () => process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
 export const vendorHelpEmail = () => process.env.VENDOR_HELP_EMAIL?.trim() || null;
 
 /**
- * Cloudflare Turnstile check. Without a secret the check is skipped in development and fails in production,
- * so the public form is never left unprotected by mistake.
+ * Cloudflare Turnstile check: null when it passed, otherwise the message to show. Without a secret the check is
+ * skipped in development and fails in production, so the public form is never left unprotected by mistake.
+ * Failures are logged with Cloudflare's error codes and hostname (in the server logs), to tell a wrong key or an
+ * unlisted domain from a person who submitted too early.
  */
-export async function verifyTurnstile(token: string | null, ip: string | null) {
+export async function turnstileProblem(token: string | null, ip: string | null): Promise<string | null> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
-  if (!secret) return process.env.NODE_ENV !== "production";
-  if (!token) return false;
+  if (!secret) {
+    if (process.env.NODE_ENV !== "production") return null;
+    console.error("Turnstile: TURNSTILE_SECRET_KEY is not set");
+    return "The security check isn't set up on this site yet. Please try again later.";
+  }
+  if (!token) return "The security check under the form hasn't finished yet. Wait until it shows a tick, then try again.";
   try {
     const body = new URLSearchParams({ secret, response: token });
     if (ip) body.set("remoteip", ip);
     const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body, cache: "no-store" });
-    const data = (await res.json()) as { success?: boolean };
-    return !!data.success;
+    const data = (await res.json()) as { success?: boolean; "error-codes"?: string[]; hostname?: string };
+    if (data.success) return null;
+    const codes = data["error-codes"] ?? [];
+    console.error("Turnstile rejected", { codes, hostname: data.hostname });
+    if (codes.includes("invalid-input-secret")) return "The security check isn't set up correctly on this site. Please try again later.";
+    if (codes.includes("timeout-or-duplicate")) return "The security check expired. It has been renewed: please try again.";
+    return "The security check failed. It has been renewed: please try again.";
   } catch (e) {
     console.error("Turnstile check failed", e);
-    return false;
+    return "The security check couldn't be verified just now. Please try again.";
   }
 }
 

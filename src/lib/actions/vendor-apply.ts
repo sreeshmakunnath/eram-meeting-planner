@@ -30,7 +30,7 @@ import {
   uploadFolder,
   VENDOR_COOKIE,
   vendorKey,
-  verifyTurnstile,
+  turnstileProblem,
 } from "@/lib/vendor-app-public";
 import { countryValidators, resolveDocs, unitCategories } from "@/lib/vendor-app-requirements";
 import {
@@ -122,7 +122,8 @@ export async function startVendorApplication(_: ActionState, fd: FormData): Prom
     // A hidden field people don't see; bots tend to fill every field.
     if (str(fd, "faxNumber")) throw new FormError("Please try again.");
     const ip = await clientIp();
-    if (!(await verifyTurnstile(str(fd, "cf-turnstile-response"), ip))) throw new FormError("Please complete the security check and try again.");
+    const botCheck = await turnstileProblem(str(fd, "cf-turnstile-response"), ip);
+    if (botCheck) throw new FormError(botCheck);
 
     const buId = int(fd, "businessUnitId");
     const [bu] = buId ? await db.select().from(schema.businessUnits).where(and(eq(schema.businessUnits.id, buId), eq(schema.businessUnits.active, true), eq(schema.businessUnits.acceptsVendorApps, true))) : [];
@@ -456,7 +457,8 @@ export async function submitVendorApplication(_: ActionState, fd: FormData): Pro
     if (!app) throw new FormError("Your session has expired. Open the link from your email to continue.");
     if (app.status !== "DRAFT" && app.status !== "INFO_REQUESTED") throw new FormError("This application has already been submitted.");
     const ip = await clientIp();
-    if (!(await verifyTurnstile(str(fd, "cf-turnstile-response"), ip))) throw new FormError("Please complete the security check and try again.");
+    const botCheck = await turnstileProblem(str(fd, "cf-turnstile-response"), ip);
+    if (botCheck) throw new FormError(botCheck);
 
     // Everything again, in case something changed or expired since it was saved.
     if (app.stepsDone < 5) throw new FormError("Please complete every step before submitting.");

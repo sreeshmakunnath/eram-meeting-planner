@@ -1,9 +1,15 @@
 "use client";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import type { ActionState } from "./action-form";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
-type TurnstileApi = { render(el: HTMLElement, opts: { sitekey: string }): string; reset(id?: string): void; remove(id: string): void };
+type TurnstileOptions = {
+  sitekey: string;
+  callback?: () => void;
+  "error-callback"?: (code: string) => void;
+  "expired-callback"?: () => void;
+};
+type TurnstileApi = { render(el: HTMLElement, opts: TurnstileOptions): string; reset(id?: string): void; remove(id: string): void };
 declare global {
   interface Window {
     turnstile?: TurnstileApi;
@@ -20,12 +26,23 @@ export function PublicForm({ action, children, className, turnstileSiteKey }: { 
   const box = useRef<HTMLDivElement>(null);
   const widget = useRef<string | null>(null);
   const message = useRef<HTMLDivElement>(null);
+  const [checkError, setCheckError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!turnstileSiteKey || !box.current) return;
     const el = box.current;
     const mount = () => {
-      if (window.turnstile && !widget.current) widget.current = window.turnstile.render(el, { sitekey: turnstileSiteKey });
+      if (window.turnstile && !widget.current)
+        widget.current = window.turnstile.render(el, {
+          sitekey: turnstileSiteKey,
+          callback: () => setCheckError(null),
+          // Shown on the page: e.g. 110200 means this website's address isn't on the Turnstile widget's domain list
+          "error-callback": (code) => {
+            console.warn("Turnstile error", code);
+            setCheckError(code);
+          },
+          "expired-callback": () => widget.current && window.turnstile?.reset(widget.current),
+        });
     };
     if (window.turnstile) mount();
     else {
@@ -62,6 +79,11 @@ export function PublicForm({ action, children, className, turnstileSiteKey }: { 
       {state?.ok && <div className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{state.ok}</div>}
       {children}
       {turnstileSiteKey && <div ref={box} className="mt-4" />}
+      {checkError && (
+        <p className="mt-2 text-sm text-red-700">
+          The security check couldn&apos;t run in this browser (Cloudflare error {checkError}). Reload the page; if it keeps happening, please tell us this code.
+        </p>
+      )}
     </form>
   );
 }
