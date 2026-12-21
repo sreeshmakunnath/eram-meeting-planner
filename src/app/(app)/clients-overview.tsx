@@ -121,72 +121,6 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
         />
       </div>
 
-      <div className="mb-4 grid gap-4 lg:grid-cols-12">
-        <section className="card p-4 lg:col-span-4">
-          <div className="mb-3 flex items-baseline justify-between">
-            <h3 className="font-semibold text-navy">Client activity</h3>
-            <span className="text-xs text-slate-500">Last activity on each client</span>
-          </div>
-          <ul className="space-y-2 text-sm">
-            {activityGroups.map((g) => (
-              <li key={g.key}>
-                <Link href={list({ activity: g.key })} className="group grid grid-cols-[7.5rem_1fr] items-center gap-3">
-                  <span className="truncate text-slate-700 group-hover:underline">{g.label}</span>
-                  <span className="flex items-center gap-2">
-                    <span
-                      className="h-4 rounded-r-[4px] group-hover:opacity-80"
-                      style={{ width: `${(g.n / maxBucket) * 80}%`, minWidth: g.n ? 3 : 0, background: g.key === "none" ? "#94a3b8" : "#2E75B6" }}
-                    />
-                    <span className="font-semibold tabular-nums text-navy">{g.n}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-xs text-slate-500">Changes, meetings, tasks, bids, daily-log entries and vendor registration work. Uploads don&apos;t count.</p>
-        </section>
-        <section className="card p-4 lg:col-span-4">
-          <h3 className="mb-2 font-semibold text-navy">Recently active</h3>
-          {recentlyActive.length === 0 ? (
-            <p className="text-sm text-slate-500">No activity yet.</p>
-          ) : (
-            <ul className="divide-y divide-slate-100 text-sm">
-              {recentlyActive.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
-                  <Link href={`/clients/${r.id}`} className="link truncate" title={r.name}>
-                    {r.name}
-                  </Link>
-                  <LastActivity at={r.lastActivity} today={today} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section className="card p-4 lg:col-span-4">
-          <h3 className="font-semibold text-navy">Gone quiet</h3>
-          <p className="mb-2 text-xs text-slate-500">Open bids or a phase under way, but no activity for over 30 days</p>
-          {quiet.length === 0 ? (
-            <p className="text-sm text-slate-500">None: every client with open bids or a phase under way had activity in the last 30 days.</p>
-          ) : (
-            <ul className="divide-y divide-slate-100 text-sm">
-              {quiet.map((r) => (
-                <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
-                  <span className="min-w-0">
-                    <Link href={`/clients/${r.id}`} className="link block truncate" title={r.name}>
-                      {r.name}
-                    </Link>
-                    <span className="block truncate text-xs text-slate-500">
-                      {[r.open ? `${r.open} open bid${r.open === 1 ? "" : "s"} · ${usdShort(r.openValue)}` : null, r.stage ? PHASE_SHORT[r.stage] : null, r.owner].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
-                  <LastActivity at={r.lastActivity} today={today} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
       {showUnits && (
         <section className="card mb-4 overflow-x-auto p-4">
           <div className="mb-2 flex items-baseline justify-between">
@@ -333,6 +267,72 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
           />
         )}
       </section>
+
+      <div className="mb-4 grid gap-4 lg:grid-cols-12">
+        <section className="card p-4 lg:col-span-4">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h3 className="font-semibold text-navy">Client activity</h3>
+            <span className="text-xs text-slate-500">Last activity on each client</span>
+          </div>
+          <ul className="space-y-2 text-sm">
+            {activityGroups.map((g) => (
+              <li key={g.key}>
+                <Link href={list({ activity: g.key })} className="group grid grid-cols-[7.5rem_1fr] items-center gap-3">
+                  <span className="truncate text-slate-700 group-hover:underline">{g.label}</span>
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="h-4 rounded-r-[4px] group-hover:opacity-80"
+                      style={{ width: `${(g.n / maxBucket) * 80}%`, minWidth: g.n ? 3 : 0, background: g.key === "none" ? "#94a3b8" : "#2E75B6" }}
+                    />
+                    <span className="font-semibold tabular-nums text-navy">{g.n}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-slate-500">Changes, meetings, tasks, bids, daily-log entries and vendor registration work. Uploads don&apos;t count.</p>
+        </section>
+        <section className="card p-4 lg:col-span-4">
+          <h3 className="mb-2 font-semibold text-navy">Recently active</h3>
+          {recentlyActive.length === 0 ? (
+            <p className="text-sm text-slate-500">No activity yet.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 text-sm">
+              {recentlyActive.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
+                  <Link href={`/clients/${r.id}`} className="link truncate" title={r.name}>
+                    {r.name}
+                  </Link>
+                  <LastActivity at={r.lastActivity} today={today} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="card p-4 lg:col-span-4">
+          <h3 className="font-semibold text-navy">Gone quiet</h3>
+          <p className="mb-2 text-xs text-slate-500">Open bids or a phase under way, but no activity for over 30 days</p>
+          {quiet.length === 0 ? (
+            <p className="text-sm text-slate-500">None: every client with open bids or a phase under way had activity in the last 30 days.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 text-sm">
+              {quiet.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
+                  <span className="min-w-0">
+                    <Link href={`/clients/${r.id}`} className="link block truncate" title={r.name}>
+                      {r.name}
+                    </Link>
+                    <span className="block truncate text-xs text-slate-500">
+                      {[r.open ? `${r.open} open bid${r.open === 1 ? "" : "s"} · ${usdShort(r.openValue)}` : null, r.stage ? PHASE_SHORT[r.stage] : null, r.owner].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <LastActivity at={r.lastActivity} today={today} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
 
       <section className="card overflow-x-auto p-4">
         <div className="mb-2 flex items-baseline justify-between">
