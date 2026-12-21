@@ -92,7 +92,8 @@ export async function canApproveClient(me: SessionUser, client: { id: number; cr
 
 /**
  * Client contacts the user can see. Shared contacts: everyone who can see the client. Private contacts: only
- * the person who added them and the client's account owner — not Admins, not Super Admins.
+ * the person who added them, the people they shared them with, and Super Admins — not the client's account
+ * owner, not Admins, not managers.
  */
 export function contactVisibleTo(me: SessionUser): SQL {
   const cc = schema.clientContacts;
@@ -102,7 +103,6 @@ export function contactVisibleTo(me: SessionUser): SQL {
     or(
       eq(cc.shared, true),
       eq(cc.ownerId, me.id),
-      exists(db.select(one).from(schema.clients).where(and(eq(schema.clients.id, cc.clientId), eq(schema.clients.accountOwnerId, me.id)))),
       exists(db.select(one).from(schema.contactShares).where(and(eq(schema.contactShares.contactId, cc.id), eq(schema.contactShares.userId, me.id)))),
     ),
   )!;
@@ -132,11 +132,11 @@ export async function usersWhoCanSeeClient(clientId: number) {
 }
 
 /**
- * Remove a contact or change its sharing: the person who added it or the client's account owner. A shared
- * contact can also be managed by whoever can edit the client.
+ * Remove a contact or change its sharing: the person who added it (or a Super Admin). A shared contact can also
+ * be managed by whoever can edit the client.
  */
 export async function canManageContact(me: SessionUser, contact: { ownerId: number | null; shared: boolean }, client: { id: number; accountOwnerId: number | null }) {
-  if (isSuperAdmin(me) || contact.ownerId === me.id || client.accountOwnerId === me.id) return true;
+  if (isSuperAdmin(me) || contact.ownerId === me.id) return true;
   return contact.shared && canManageClient(me, client);
 }
 

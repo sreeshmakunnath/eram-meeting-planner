@@ -121,12 +121,12 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
     .leftJoin(owner, eq(schema.clientContacts.ownerId, owner.id))
     .where(and(eq(schema.clientContacts.clientId, id), contactVisibleTo(me)))
     .orderBy(desc(schema.clientContacts.isPrimary), asc(schema.clientContacts.name))
-    // Same rule as canManageContact: the person who added it or the account owner; shared ones also client editors
+    // Same rule as canManageContact: the person who added it (or a Super Admin); shared ones also client editors
     .then((rows) =>
       rows.map((r) => ({
         ...r.contact,
         owner: r.owner,
-        canManage: isSuperAdmin(me) || r.contact.ownerId === me.id || client.accountOwnerId === me.id || (r.contact.shared && editable),
+        canManage: isSuperAdmin(me) || r.contact.ownerId === me.id || (r.contact.shared && editable),
       })),
     );
   // Who each contact is shared with individually, and who it could be shared with (people who can see the client)

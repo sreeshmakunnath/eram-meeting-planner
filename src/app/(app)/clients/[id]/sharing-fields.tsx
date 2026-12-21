@@ -26,7 +26,7 @@ export function SharingFields({
   );
   return (
     <div className="group space-y-2">
-      {option("private", "Private", "You, the client's account owner and Super Admins.")}
+      {option("private", "Private", "Only you and Super Admins.")}
       {option("selected", "Selected people", "Also the people you tick below.")}
       <div className="hidden pl-6 group-has-[input[value=selected]:checked]:block">
         <CheckboxList

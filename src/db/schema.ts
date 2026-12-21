@@ -203,7 +203,7 @@ export const clientContacts = pgTable(
     email: varchar("email", { length: 150 }),
     phone: varchar("phone", { length: 30 }),
     isPrimary: boolean("is_primary").default(false).notNull(),
-    /** Who added the contact. Private contacts are seen only by the owner, the client's account owner and Super Admins. */
+    /** Who added the contact. Private contacts are seen only by the owner, people they share them with, and Super Admins. */
     ownerId: integer("owner_id").references(() => users.id, { onDelete: "set null" }),
     /** Shared: everyone who can see the client sees the contact. */
     shared: boolean("shared").default(false).notNull(),

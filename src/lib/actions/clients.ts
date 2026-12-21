@@ -70,7 +70,7 @@ export async function saveClient(_: ActionState, fd: FormData): Promise<ActionSt
     if (id) {
       const [before] = await db.select().from(schema.clients).where(eq(schema.clients.id, id));
       if (!before) throw new FormError("Client not found.");
-      // Anyone who can see the client fills in its details; the account owner (who sees private contacts) and
+      // Anyone who can see the client fills in its details; the account owner (who sees all its bids) and
       // the business unit (who sees the client) stay with Admins and the owner.
       const full = await canManageClient(me, before);
       if (!full && !(await canSeeClient(me, id))) throw new FormError("You don't have access to this client.");
