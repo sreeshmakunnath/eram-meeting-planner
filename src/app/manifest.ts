@@ -3,8 +3,8 @@ import type { MetadataRoute } from "next";
 // Makes the app installable ("Add to Home screen") on Android and iPhone.
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "ERAM Meeting Planner",
-    short_name: "ERAM Planner",
+    name: "ERAM Business Plus",
+    short_name: "Business Plus",
     description: "Meetings, tasks and clients for ERAM Holdings",
     start_url: "/",
     scope: "/",

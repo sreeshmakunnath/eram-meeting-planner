@@ -2,11 +2,19 @@
 const OFFLINE = "/offline.html";
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open("offline-v1").then((c) => c.add(OFFLINE)));
+  e.waitUntil(caches.open("offline-v2").then((c) => c.add(OFFLINE)));
   self.skipWaiting();
 });
 
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+// Drop older offline pages (e.g. offline-v1 with the old app name)
+self.addEventListener("activate", (e) =>
+  e.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== "offline-v2").map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  ),
+);
 
 self.addEventListener("fetch", (e) => {
   if (e.request.mode !== "navigate") return;

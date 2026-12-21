@@ -184,7 +184,7 @@ export function Sidebar({
       <div className="flex items-center justify-between px-5 py-4 md:py-5">
         <div className="flex flex-col items-start gap-2">
           <Logo on="dark" className="h-11" />
-          <div className="text-lg font-bold">Meeting Planner</div>
+          <div className="text-lg font-bold">Business Plus</div>
         </div>
         <div className="flex items-center gap-2 md:hidden">
           {unread > 0 && (

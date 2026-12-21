@@ -12,7 +12,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <div className="glass rounded-2xl border border-white/25 bg-white/10 p-8 shadow-2xl shadow-navy/40 backdrop-blur-xl">
           <div className="mb-6 flex flex-col items-center gap-3 text-center text-white">
             <Logo on="dark" className="h-16" />
-            <div className="text-2xl font-bold">Meeting Planner</div>
+            <div className="text-2xl font-bold">Business Plus</div>
           </div>
           {children}
         </div>
