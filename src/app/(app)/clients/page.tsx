@@ -4,13 +4,15 @@ import { Badge, Empty, labelize, PageHeader, statusTone } from "@/components/ui"
 import { db, schema } from "@/db";
 import { countActive, FilterBar, FilterField } from "@/components/filters";
 import { clientOfMyTeam, clientVisibleTo, contactVisibleTo } from "@/lib/access";
-import { otherUnitsSql, vendorRegisteredSql, vendorRegStartedSql } from "@/lib/client-tags";
+import { ACTIVITY_BUCKETS, lastActivitySql, otherUnitsSql, vendorRegisteredSql, vendorRegStartedSql } from "@/lib/client-tags";
+import { LastActivity } from "@/components/last-activity";
+import { riyadh, todayRiyadh } from "@/lib/meetings";
 import { ClientTags } from "@/components/client-tags";
 import { pageHref, pageOf, Pager } from "@/components/pager";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
 import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, importOptions, INDUSTRIES, territoryOptions, UPLOAD_KIND_LABEL, uploadTouchesClient } from "@/lib/queries";
 
-type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string; page?: string };
+type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string; page?: string; activity?: string };
 
 export default async function ClientsPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
@@ -41,6 +43,18 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   if (status === "ACTIVE" || status === "INACTIVE" || status === "PENDING_REVIEW") where.push(eq(clients.status, status));
   if (status === "CURRENT") where.push(sql`${clients.status} <> 'INACTIVE'`);
 
+  // Activity: how long since anything happened on the client (by Riyadh date)
+  const bucket = ACTIVITY_BUCKETS.find((b) => b.key === searchParams.activity);
+  if (bucket) {
+    const today = todayRiyadh();
+    const dayStart = (daysAgo: number) => riyadh(new Date(Date.parse(`${today}T00:00:00Z`) - daysAgo * 86_400_000).toISOString().slice(0, 10), "00:00");
+    const la = lastActivitySql();
+    if (bucket.key === "none") where.push(sql`${la} is null`);
+    else {
+      where.push(sql`${la} >= ${dayStart(bucket.max === Infinity ? 1e5 : bucket.max)}`);
+      if (bucket.min > 0) where.push(sql`${la} < ${dayStart(bucket.min - 1)}`);
+    }
+  }
   const filter = where.length ? and(...where) : undefined;
   const [{ total }] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(clients).where(filter);
   const pg = pageOf(searchParams.page, total);
@@ -64,6 +78,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         contacts: sql<number>`(${db.select({ n: sql`count(*)` }).from(schema.clientContacts).where(and(eq(schema.clientContacts.clientId, clients.id), contactVisibleTo(me)))})`.mapWith(Number),
         vendorCode: vendorRegisteredSql(),
         vendorReg: vendorRegStartedSql(),
+        lastActivity: lastActivitySql(),
         // Super Admins only: the same company is also a client of other units (competition)
         otherUnits: isSuperAdmin(me) ? otherUnitsSql() : sql<string | null>`null`,
       })
@@ -126,7 +141,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       )}
 <FilterBar
         clearHref="/clients"
-        active={countActive(searchParams, ["q", "bu", "country", "industry", "territory", "type", "stage", "owner", "status", "import"], { status: importId ? "ALL" : "ACTIVE" })}
+        active={countActive(searchParams, ["q", "bu", "country", "industry", "territory", "type", "stage", "owner", "activity", "status", "import"], { status: importId ? "ALL" : "ACTIVE" })}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={searchParams.q} placeholder="Name, short code or city" className="input" />
@@ -221,6 +236,16 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
             ))}
           </select>
         </FilterField>
+        <FilterField label="Last activity" size="sm">
+          <select name="activity" defaultValue={searchParams.activity ?? ""} className="input">
+            <option value="">Any</option>
+            {ACTIVITY_BUCKETS.map((b) => (
+              <option key={b.key} value={b.key}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+        </FilterField>
         <FilterField label="Status" size="sm">
           <select name="status" defaultValue={status} className="input">
             <option value="ACTIVE">Active</option>
@@ -247,6 +272,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                 <th>BD stage</th>
                 <th>Account owner</th>
                 <th>Contacts</th>
+                <th>Last activity</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -275,6 +301,9 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                   <td>{c.bdStage ? BD_STAGE_LABELS[c.bdStage] : "—"}</td>
                   <td>{c.owner ?? "—"}</td>
                   <td>{c.contacts}</td>
+                  <td>
+                    <LastActivity at={c.lastActivity} />
+                  </td>
                   <td>
                     <Badge tone={statusTone(c.status)}>{labelize(c.status)}</Badge>
                   </td>

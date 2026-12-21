@@ -9,6 +9,7 @@ import { pageHref, pageOf, Pager } from "@/components/pager";
 import { requireUser } from "@/lib/auth";
 import { clientStatusRows, FLAGS, type Flag } from "@/lib/client-status";
 import { ClientTags } from "@/components/client-tags";
+import { LastActivity } from "@/components/last-activity";
 import { fmtDay, fmtPlainDate, STATUS_LABEL } from "@/lib/meetings";
 import { BD_STAGE_LABELS, BD_STAGES } from "@/lib/queries";
 
@@ -116,6 +117,7 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
                 <th>Next action</th>
                 <th>Follow-up</th>
                 <th>Meetings</th>
+                <th>Last activity</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -189,6 +191,9 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
                     <td className={`whitespace-nowrap ${r.flag === "OVERDUE" ? "font-semibold text-red-600" : ""}`}>{fmtPlainDate(r.followUp)}</td>
                     <td className="whitespace-nowrap text-slate-600">
                       {r.completed}/{r.meetings} done
+                    </td>
+                    <td>
+                      <LastActivity at={r.lastActivity} />
                     </td>
                   </tr>
                 );

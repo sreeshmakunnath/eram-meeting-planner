@@ -5,6 +5,7 @@ import { db, schema } from "@/db";
 import { bidVisibleTo, clientVisibleTo } from "./access";
 import type { SessionUser } from "./auth";
 import { OPEN_BID_STAGES } from "./bids";
+import { lastActivitySql } from "./client-tags";
 
 const inList = (list: readonly string[]) =>
   sql.join(
@@ -47,6 +48,7 @@ export async function clientOverview(viewer: SessionUser) {
       won: sql<number>`coalesce(${bidsByClient.won}, 0)`.mapWith(Number),
       wonValue: sql<number>`coalesce(${bidsByClient.wonValue}, 0)`.mapWith(Number),
       lost: sql<number>`coalesce(${bidsByClient.lost}, 0)`.mapWith(Number),
+      lastActivity: lastActivitySql(),
     })
     .from(c)
     .innerJoin(schema.businessUnits, eq(c.businessUnitId, schema.businessUnits.id))

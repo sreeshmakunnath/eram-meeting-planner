@@ -34,3 +34,34 @@ export const otherUnitsSql = () =>
   sql<
     string | null
   >`(select string_agg(distinct ob.code, ', ') from clients oc join business_units ob on ob.id = oc.business_unit_id where lower(oc.name) = lower(${outerName}) and oc.id <> ${outerId})`;
+
+/** Bulk-upload bookkeeping: not work on the client. */
+const NOT_ACTIVITY = ["CLIENTS_IMPORTED", "VENDOR_REGS_IMPORTED", "CONTACTS_IMPORTED", "CLIENT_IMPORT_UNDONE"];
+
+/**
+ * When anything last happened on the client: a change logged on it (details, stage, contacts, vendor
+ * registration work, handovers), or a meeting, task, bid, daily-log entry or vendor registration about it.
+ * Uploads themselves don't count (a registration's "Last updated" from the old system does). Null = nothing yet.
+ */
+export const lastActivitySql = () =>
+  sql<Date | null>`greatest(
+    (select max(a.created_at) from audit_logs a where a.entity = 'client' and a.entity_id = ${outerId} and a.action not in (${sql.join(
+      NOT_ACTIVITY.map((x) => sql`${x}`),
+      sql`, `,
+    )})),
+    (select max(m.updated_at) from meetings m where m.client_id = ${outerId}),
+    (select max(t.updated_at) from tasks t where t.client_id = ${outerId}),
+    (select max(b.updated_at) from bids b where b.client_id = ${outerId}),
+    (select max(l.created_at) from daily_logs l where l.client_id = ${outerId}),
+    (select max(v.updated_at) from vendor_registrations v where v.client_id = ${outerId} and (v.import_id is null or v.updated_at <> v.created_at))
+  )`.mapWith((v) => (v ? new Date(v) : null));
+
+/** Activity age buckets, for the overview and the Clients filter. `days` = whole days since, by Riyadh date. */
+export const ACTIVITY_BUCKETS = [
+  { key: "7", label: "Last 7 days", min: 0, max: 7 },
+  { key: "30", label: "8–30 days", min: 8, max: 30 },
+  { key: "90", label: "31–90 days", min: 31, max: 90 },
+  { key: "old", label: "Over 90 days", min: 91, max: Infinity },
+  { key: "none", label: "No activity yet", min: -1, max: -1 },
+] as const;
+export type ActivityBucket = (typeof ACTIVITY_BUCKETS)[number]["key"];

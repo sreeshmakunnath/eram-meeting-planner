@@ -37,6 +37,7 @@ export async function GET(req: Request) {
       { header: "Open Tasks", width: 10 },
       { header: "Overdue Tasks", width: 10 },
       { header: "Meetings (done / total)", width: 14 },
+      { header: "Last Activity", width: 14 },
     ],
     rows: rows.map((r) => [
       r.name,
@@ -55,6 +56,7 @@ export async function GET(req: Request) {
       r.openTasks,
       r.overdueTasks,
       `${r.completed} / ${r.meetings}`,
+      r.lastActivity ? xlDate(riyadhParts(r.lastActivity).date) : null,
     ]),
   });
   return xlsxResponse(buf, `ERAM_Client_Status_${todayRiyadh()}.xlsx`);

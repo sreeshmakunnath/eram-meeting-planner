@@ -6,6 +6,8 @@ import { isSuperAdmin, type SessionUser } from "@/lib/auth";
 import { usdShort } from "@/lib/bids";
 import { clientOverview, groupClients, vendorRegOverview, type Group } from "@/lib/client-overview";
 import { todayRiyadh } from "@/lib/meetings";
+import { ACTIVITY_BUCKETS } from "@/lib/client-tags";
+import { activityDays, LastActivity } from "@/components/last-activity";
 import { stageOf, VENDOR_REG_LABEL, VENDOR_REG_STAGES, VENDOR_REG_STATUSES } from "@/lib/vendor-reg";
 import { INDUSTRIES } from "@/lib/industries";
 import { BD_STAGE_LABELS, BD_STAGES } from "@/lib/queries";
@@ -59,6 +61,21 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
   }
   const regPeople = [...people.values()].sort((a, b) => Number(a.key === "-") - Number(b.key === "-") || b.late - a.late || Object.values(b.counts).reduce((x, y) => x + y, 0) - Object.values(a.counts).reduce((x, y) => x + y, 0) || a.label.localeCompare(b.label));
 
+  // Activity: how recently anything happened on each client
+  const daysOf = new Map(rows.map((r) => [r.id, activityDays(r.lastActivity, today)]));
+  const inBucket = (d: number | null, b: (typeof ACTIVITY_BUCKETS)[number]) => (b.key === "none" ? d === null : d !== null && d >= b.min && d <= b.max);
+  const activityGroups = ACTIVITY_BUCKETS.map((b) => ({ ...b, n: rows.filter((r) => inBucket(daysOf.get(r.id) ?? null, b)).length }));
+  const maxBucket = Math.max(1, ...activityGroups.map((g) => g.n));
+  const recentlyActive = rows
+    .filter((r) => r.lastActivity)
+    .sort((a, b) => b.lastActivity!.getTime() - a.lastActivity!.getTime())
+    .slice(0, 8);
+  // Gone quiet: open bids or a BD phase under way, but nothing for over 30 days (or ever); largest pipeline first
+  const quiet = rows
+    .filter((r) => (r.open > 0 || (r.stage && r.stage !== "NOT_STARTED" && r.stage !== "LOST_ON_HOLD")) && ((daysOf.get(r.id) ?? Infinity) > 30))
+    .sort((a, b) => b.openValue - a.openValue || (daysOf.get(b.id) ?? 1e9) - (daysOf.get(a.id) ?? 1e9))
+    .slice(0, 8);
+
   // Clients per account owner, by BD phase
   const owners = new Map<string, { key: string; label: string; muted?: boolean; counts: Record<string, number>; open: number; openValue: number }>();
   for (const r of rows) {
@@ -102,6 +119,72 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
           note={`${usdShort(total?.wonValue ?? 0)}${decided ? ` · ${Math.round((100 * (total?.won ?? 0)) / decided)}% of won + lost` : ""}`}
           href={scoped ? `/bids/dashboard?tab=results&bu=${scoped.buIds[0]}` : "/bids/dashboard?tab=results"}
         />
+      </div>
+
+      <div className="mb-4 grid gap-4 lg:grid-cols-12">
+        <section className="card p-4 lg:col-span-4">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h3 className="font-semibold text-navy">Client activity</h3>
+            <span className="text-xs text-slate-500">Last activity on each client</span>
+          </div>
+          <ul className="space-y-2 text-sm">
+            {activityGroups.map((g) => (
+              <li key={g.key}>
+                <Link href={list({ activity: g.key })} className="group grid grid-cols-[7.5rem_1fr] items-center gap-3">
+                  <span className="truncate text-slate-700 group-hover:underline">{g.label}</span>
+                  <span className="flex items-center gap-2">
+                    <span
+                      className="h-4 rounded-r-[4px] group-hover:opacity-80"
+                      style={{ width: `${(g.n / maxBucket) * 80}%`, minWidth: g.n ? 3 : 0, background: g.key === "none" ? "#94a3b8" : "#2E75B6" }}
+                    />
+                    <span className="font-semibold tabular-nums text-navy">{g.n}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-xs text-slate-500">Changes, meetings, tasks, bids, daily-log entries and vendor registration work. Uploads don&apos;t count.</p>
+        </section>
+        <section className="card p-4 lg:col-span-4">
+          <h3 className="mb-2 font-semibold text-navy">Recently active</h3>
+          {recentlyActive.length === 0 ? (
+            <p className="text-sm text-slate-500">No activity yet.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 text-sm">
+              {recentlyActive.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
+                  <Link href={`/clients/${r.id}`} className="link truncate" title={r.name}>
+                    {r.name}
+                  </Link>
+                  <LastActivity at={r.lastActivity} today={today} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="card p-4 lg:col-span-4">
+          <h3 className="font-semibold text-navy">Gone quiet</h3>
+          <p className="mb-2 text-xs text-slate-500">Open bids or a phase under way, but no activity for over 30 days</p>
+          {quiet.length === 0 ? (
+            <p className="text-sm text-slate-500">None: every client with open bids or a phase under way had activity in the last 30 days.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 text-sm">
+              {quiet.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-3 py-1.5">
+                  <span className="min-w-0">
+                    <Link href={`/clients/${r.id}`} className="link block truncate" title={r.name}>
+                      {r.name}
+                    </Link>
+                    <span className="block truncate text-xs text-slate-500">
+                      {[r.open ? `${r.open} open bid${r.open === 1 ? "" : "s"} · ${usdShort(r.openValue)}` : null, r.stage ? PHASE_SHORT[r.stage] : null, r.owner].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                  <LastActivity at={r.lastActivity} today={today} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
 
       {showUnits && (
