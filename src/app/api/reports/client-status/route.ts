@@ -11,7 +11,8 @@ export async function GET(req: Request) {
   if (!session?.user?.id || (session as { inactive?: boolean }).inactive) return new Response("Unauthorized", { status: 401 });
   const p = new URL(req.url).searchParams;
   const rows = (await clientStatusRows(scopeToBu(session.user, Number(p.get("bu"))) ?? session.user))
-    .filter((r) => !p.get("flag") || r.flag === p.get("flag"))
+    .filter((r) => !Number(p.get("bu")) || r.businessUnitId === Number(p.get("bu")))
+    .filter((r) => !p.get("flag")|| r.flag === p.get("flag"))
     .filter((r) => !p.get("stage") || r.bdStage === p.get("stage"))
     .filter((r) => !p.get("owner") || String(r.ownerId) === p.get("owner"))
     .filter((r) => !p.get("q") || r.name.toLowerCase().includes(p.get("q")!.toLowerCase()));

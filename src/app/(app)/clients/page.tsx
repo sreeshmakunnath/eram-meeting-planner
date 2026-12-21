@@ -6,10 +6,11 @@ import { countActive, FilterBar, FilterField } from "@/components/filters";
 import { clientOfMyTeam, clientVisibleTo, contactVisibleTo } from "@/lib/access";
 import { otherUnitsSql, vendorRegisteredSql } from "@/lib/client-tags";
 import { ClientTags } from "@/components/client-tags";
+import { pageHref, pageOf, Pager } from "@/components/pager";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
 import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, importOptions, INDUSTRIES, territoryOptions, UPLOAD_KIND_LABEL, uploadTouchesClient } from "@/lib/queries";
 
-type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string };
+type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string; page?: string };
 
 export default async function ClientsPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
@@ -40,6 +41,9 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   if (status === "ACTIVE" || status === "INACTIVE" || status === "PENDING_REVIEW") where.push(eq(clients.status, status));
   if (status === "CURRENT") where.push(sql`${clients.status} <> 'INACTIVE'`);
 
+  const filter = where.length ? and(...where) : undefined;
+  const [{ total }] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(clients).where(filter);
+  const pg = pageOf(searchParams.page, total);
   const [rows, owners, [{ pending }], bus, territories, uploads] = await Promise.all([
     db
       .select({
@@ -64,8 +68,10 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       })
       .from(clients)
       .leftJoin(users, eq(clients.accountOwnerId, users.id))
-      .where(where.length ? and(...where) : undefined)
-      .orderBy(asc(clients.name)),
+      .where(filter)
+      .orderBy(asc(clients.name), asc(clients.id))
+      .limit(pg.size)
+      .offset(pg.from),
     activeUsers(),
     db.select({ pending: sql<number>`count(*)`.mapWith(Number) }).from(clients).where(and(eq(clients.status, "PENDING_REVIEW"), isAdmin(me) ? visible : clientOfMyTeam(me))), // managers: their team's
     db
@@ -77,13 +83,13 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
     isAdmin(me) ? importOptions(me) : Promise.resolve([]),
   ]);
 
-  const csv = new URLSearchParams(searchParams as Record<string, string>).toString();
+  const csv = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "page") as [string, string][]).toString();
 
   return (
     <>
       <PageHeader
         title="Clients"
-        subtitle={`${rows.length} client${rows.length === 1 ? "" : "s"}`}
+        subtitle={`${total} client${total === 1 ? "" : "s"}`}
         actions={
           <>
             <a href={`/api/clients/export?${csv}`} className="btn-secondary">
@@ -260,6 +266,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
           </table>
         )}
       </div>
+      <Pager {...pg} total={total} href={(n) => pageHref("/clients", searchParams, n)} />
     </>
   );
 }

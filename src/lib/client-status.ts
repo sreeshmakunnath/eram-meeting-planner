@@ -41,6 +41,7 @@ export async function clientStatusRows(me: SessionUser) {
         type: schema.clients.type,
         bdStage: schema.clients.bdStage,
         status: schema.clients.status,
+        businessUnitId: schema.clients.businessUnitId,
         ownerId: schema.clients.accountOwnerId,
         owner: schema.users.fullName,
         vendorCode: vendorRegisteredSql(),

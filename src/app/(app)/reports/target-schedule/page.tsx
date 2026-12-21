@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { pageHref, pageOf, Pager } from "@/components/pager";
 import { PdfButton } from "@/components/pdf-export";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { createBdTasks, importTargetSchedule } from "@/lib/actions/target";
@@ -53,13 +54,15 @@ function missingBdTasks(r: TargetRow): BdTaskDefault[] {
   }));
 }
 
-export default async function TargetSchedulePage(props: { searchParams: Promise<{ batch?: string }> }) {
+export default async function TargetSchedulePage(props: { searchParams: Promise<{ batch?: string; page?: string }> }) {
   const searchParams = await props.searchParams;
   const me = await requireUser();
   const [rows, batchList, users, team] = await Promise.all([targetScheduleRows(me, searchParams.batch), batches(), activeUsers(), teamIds(me.id)]);
   const people = users.map(({ id, fullName }) => ({ id, fullName }));
   // Who may create BD tasks on each row (Admins of the client's units, the account owner and their managers)
-  const manageable = new Set((await Promise.all(rows.map(async (r) => ((await canManageClient(me, r)) ? r.id : null)))).filter((id) => id !== null));
+  const pg = pageOf(searchParams.page, rows.length);
+  const shown = rows.slice(pg.from, pg.from + pg.size);
+  const manageable = new Set((await Promise.all(shown.map(async (r) => ((await canManageClient(me, r)) ? r.id : null)))).filter((id) => id !== null));
   return (
     <>
       <PageHeader
@@ -107,9 +110,9 @@ export default async function TargetSchedulePage(props: { searchParams: Promise<
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((r, i) => (
+              {shown.map((r, i) => (
                 <tr key={r.id} className="hover:bg-slate-50">
-                  <td className="text-slate-400">{i + 1}</td>
+                  <td className="text-slate-400">{pg.from + i + 1}</td>
                   <td className="min-w-[10rem]">
                     <Link href={`/clients/${r.id}?tab=tasks`} className="link">
                       {r.name}
@@ -141,6 +144,7 @@ export default async function TargetSchedulePage(props: { searchParams: Promise<
           </table>
         )}
       </div>
+      <Pager {...pg} total={rows.length} href={(n) => pageHref("/reports/target-schedule", searchParams, n)} />
     </>
   );
 }

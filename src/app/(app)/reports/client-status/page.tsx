@@ -4,20 +4,23 @@ import { AutoSubmitSelect } from "@/components/auto-submit-select";
 import { Badge, Empty, labelize, PageHeader } from "@/components/ui";
 import { updateBdStage } from "@/lib/actions/clients";
 import { countActive, FilterBar, FilterField } from "@/components/filters";
-import { scopeToBu } from "@/lib/access";
+import { scopeToBu, selectableBus } from "@/lib/access";
+import { pageHref, pageOf, Pager } from "@/components/pager";
 import { requireUser } from "@/lib/auth";
 import { clientStatusRows, FLAGS, type Flag } from "@/lib/client-status";
 import { ClientTags } from "@/components/client-tags";
 import { fmtDay, fmtPlainDate, STATUS_LABEL } from "@/lib/meetings";
 import { BD_STAGE_LABELS, BD_STAGES } from "@/lib/queries";
 
-type Search = { flag?: string; stage?: string; owner?: string; q?: string; bu?: string };
+type Search = { flag?: string; stage?: string; owner?: string; q?: string; bu?: string; page?: string };
 const FLAG_ORDER: Flag[] = ["OVERDUE", "TO_SCHEDULE", "BOOKED", "NO_NEXT_STEP", "NO_MEETING"];
 
 export default async function ClientStatusPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
   const me = await requireUser();
-  const all = await clientStatusRows(scopeToBu(me, Number(searchParams.bu)) ?? me); // ?bu= from the BU overview
+  const buId = Number(searchParams.bu) || 0;
+  const [scoped, units] = await Promise.all([clientStatusRows(scopeToBu(me, buId) ?? me), selectableBus(me)]); // an Admin's ?bu= sees the unit as its Admins do
+  const all = buId ? scoped.filter((r) => r.businessUnitId === buId) : scoped;
   const owners = [...new Map(all.filter((r) => r.ownerId).map((r) => [r.ownerId!, r.owner!])).entries()];
   const rows = all
     .filter((r) => !searchParams.flag || r.flag === searchParams.flag)
@@ -25,11 +28,12 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
     .filter((r) => !searchParams.owner || String(r.ownerId) === searchParams.owner)
     .filter((r) => !searchParams.q || r.name.toLowerCase().includes(searchParams.q.toLowerCase()))
     .sort((a, b) => FLAG_ORDER.indexOf(a.flag) - FLAG_ORDER.indexOf(b.flag) || a.name.localeCompare(b.name));
+  const pg = pageOf(searchParams.page, rows.length);
   const counts = Object.fromEntries(FLAG_ORDER.map((f) => [f, all.filter((r) => r.flag === f).length])) as Record<Flag, number>;
-  const qs = new URLSearchParams(Object.entries(searchParams).filter(([, v]) => v) as [string, string][]).toString();
+  const qs = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "page") as [string, string][]).toString();
   const tile = (f: Flag) => {
     const active = searchParams.flag === f;
-    const p = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "flag") as [string, string][]);
+    const p = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "flag" && k !== "page") as [string, string][]);
     if (!active) p.set("flag", f);
     return (
       <Link key={f} href={`/reports/client-status?${p}`} className={`card p-4 transition hover:border-brand/40 ${active ? "ring-2 ring-brand" : ""}`}>
@@ -56,13 +60,25 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
       <div className="mb-5 grid gap-3 sm:grid-cols-3 lg:grid-cols-5">{FLAG_ORDER.map(tile)}</div>
 
 <FilterBar
-        keep={{ flag: searchParams.flag, bu: searchParams.bu }}
-        clearHref={`/reports/client-status${searchParams.bu ? `?bu=${searchParams.bu}` : ""}`}
-        active={countActive(searchParams, ["q", "stage", "owner"])}
+        keep={{ flag: searchParams.flag, bu: units.length > 1 ? undefined : searchParams.bu }}
+        clearHref="/reports/client-status"
+        active={countActive(searchParams, ["q", "stage", "owner", ...(units.length > 1 ? ["bu"] : [])])}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={searchParams.q} placeholder="Client name" className="input" />
         </FilterField>
+        {units.length > 1 && (
+          <FilterField label="Business unit">
+            <select name="bu" defaultValue={searchParams.bu ?? ""} className="input">
+              <option value="">All</option>
+              {units.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name}
+                </option>
+              ))}
+            </select>
+          </FilterField>
+        )}
         <FilterField label="BD stage">
           <select name="stage" defaultValue={searchParams.stage ?? ""} className="input">
             <option value="">Any</option>
@@ -103,7 +119,7 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {rows.map((r) => {
+              {rows.slice(pg.from, pg.from + pg.size).map((r) => {
                 return (
                   <tr key={r.id} className="hover:bg-slate-50">
                     <td className="min-w-[11rem]">
@@ -181,6 +197,7 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
           </table>
         )}
       </div>
+      <Pager {...pg} total={rows.length} href={(n) => pageHref("/reports/client-status", searchParams, n)} />
       <p className="mt-3 text-xs text-slate-500">
         Status rules: <b>Follow-up overdue</b> — an open meeting&apos;s follow-up date has passed and nothing is booked. <b>Meeting booked</b> — a scheduled or confirmed meeting
         is coming up. <b>To be scheduled</b> — a meeting is planned without a date. Client types: {["CLIENT", "PROSPECT", "PARTNER", "VENDOR"].map(labelize).join(", ")}.

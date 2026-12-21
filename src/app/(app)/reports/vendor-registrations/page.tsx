@@ -1,6 +1,7 @@
 import { and, asc, eq, exists, inArray, sql, type SQL } from "drizzle-orm";
 import { PdfButton } from "@/components/pdf-export";
 import Link from "next/link";
+import { pageHref, pageOf, Pager } from "@/components/pager";
 import { AutoSubmitSelect } from "@/components/auto-submit-select";
 import { Donut } from "@/components/dashboard-charts";
 import { Badge, Empty, PageHeader } from "@/components/ui";
@@ -29,7 +30,7 @@ type Q = { scope?: Scope; status?: string | null; stage?: string | null; bu?: nu
  * lines), and — for Admins — everything on their business units' clients. Any of them can be narrowed to
  * one business unit, and without one the table at the bottom splits the numbers by unit.
  */
-export default async function VendorRegistrationReport(props: { searchParams: Promise<{ scope?: string; status?: string; stage?: string; bu?: string; mine?: string }> }) {
+export default async function VendorRegistrationReport(props: { searchParams: Promise<{ scope?: string; status?: string; stage?: string; bu?: string; mine?: string; page?: string }> }) {
   const sp = await props.searchParams;
   const me = await requireUser();
   const admin = isAdmin(me);
@@ -82,6 +83,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
   const overdue = (r: (typeof rows)[number]) => !!r.dueDate && r.status !== "COMPLETED" && r.dueDate < today;
   const isOpen = (s: VendorRegStatus) => VENDOR_REG_OPEN.includes(s);
   const shown = rows.filter((r) => (status === "OPEN" ? isOpen(r.status) : !status || r.status === status) && (!stage || stageOf(r.status) === stage));
+  const pg = pageOf(sp.page, shown.length);
   const openCount = rows.filter((r) => isOpen(r.status)).length;
   const counts = VENDOR_REG_STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length] as const);
 
@@ -270,7 +272,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {shown.map((r) => (
+              {shown.slice(pg.from, pg.from + pg.size).map((r) => (
                 <tr key={r.id}>
                   <td>
                     <Link href={`/clients/${r.clientId}?tab=vendor`} className="link">
@@ -291,6 +293,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
           </table>
         )}
       </div>
+      <Pager {...pg} total={shown.length} href={(n) => pageHref("/reports/vendor-registrations", sp, n)} />
     </>
   );
 }
