@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, exists, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import { PdfButton } from "@/components/pdf-export";
 import Link from "next/link";
 import { pageHref, pageOf, Pager } from "@/components/pager";
@@ -23,14 +23,14 @@ import {
 const day = (s: string | Date) => new Date(s).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Riyadh" });
 
 type Scope = "mine" | "team" | "all";
-type Q = { scope?: Scope; status?: string | null; stage?: string | null; bu?: number | null };
+type Q = { scope?: Scope; status?: string | null; stage?: string | null; bu?: number | null; q?: string | null };
 
 /**
  * Vendor registrations, three ways: assigned to me, assigned to my team (everyone under me in the reporting
  * lines), and — for Admins — everything on their business units' clients. Any of them can be narrowed to
  * one business unit, and without one the table at the bottom splits the numbers by unit.
  */
-export default async function VendorRegistrationReport(props: { searchParams: Promise<{ scope?: string; status?: string; stage?: string; bu?: string; mine?: string; page?: string }> }) {
+export default async function VendorRegistrationReport(props: { searchParams: Promise<{ scope?: string; status?: string; stage?: string; bu?: string; mine?: string; page?: string; q?: string }> }) {
   const sp = await props.searchParams;
   const me = await requireUser();
   const admin = isAdmin(me);
@@ -49,7 +49,13 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
   const stage = VENDOR_REG_STAGES.some((g) => g.key === sp.stage) ? (sp.stage as VendorRegStage) : null;
   const bu = units.find((u) => u.id === Number(sp.bu)) ?? null;
 
+  const search = sp.q?.trim().slice(0, 100) || null;
   const where: (SQL | undefined)[] = [clientVisibleTo(me)];
+  // Text search: the registration status in words, or the client
+  if (search) {
+    const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    where.push(or(ilike(vr.registrationStatus, like), ilike(schema.clients.name, like), ilike(schema.clients.clientCode, like)));
+  }
   if (scope === "mine") where.push(eq(vr.assigneeId, me.id));
   if (scope === "team") where.push(sql`${vr.assigneeId} in ${teamOf(me.id)}`);
   if (bu)
@@ -90,11 +96,12 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
 
   const href = (q: Q) => {
     const p = new URLSearchParams();
-    const next = { scope, bu: bu?.id ?? null, ...q };
+    const next = { scope, bu: bu?.id ?? null, q: search, ...q };
     if (next.scope !== (admin ? "all" : "mine")) p.set("scope", next.scope!);
     if (next.status) p.set("status", next.status);
     if (next.stage) p.set("stage", next.stage);
     if (next.bu) p.set("bu", String(next.bu));
+    if (next.q) p.set("q", next.q);
     const s = p.toString();
     return `/reports/vendor-registrations${s ? `?${s}` : ""}`;
   };
@@ -163,6 +170,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
           {scope !== (admin ? "all" : "mine") && <input type="hidden" name="scope" value={scope} />}
           {status && <input type="hidden" name="status" value={status} />}
           {stage && <input type="hidden" name="stage" value={stage} />}
+          {search && <input type="hidden" name="q" value={search} />}
           <label htmlFor="bu" className="text-sm font-semibold text-navy">
             Business unit
           </label>
@@ -250,6 +258,20 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
         </section>
       </div>
 
+      <form className="mb-3 flex flex-wrap items-center gap-2 print:hidden">
+        {scope !== (admin ? "all" : "mine") && <input type="hidden" name="scope" value={scope} />}
+        {status && <input type="hidden" name="status" value={status} />}
+        {stage && <input type="hidden" name="stage" value={stage} />}
+        {bu && <input type="hidden" name="bu" value={bu.id} />}
+        <input name="q" defaultValue={search ?? ""} placeholder="Search registration status or client, e.g. halted, mailed, ariba" className="input w-full sm:w-96" aria-label="Search registration status or client" />
+        <button className="btn-primary">Search</button>
+        {search && (
+          <Link href={href({ q: null })} className="text-sm text-slate-500 hover:text-navy hover:underline">
+            Clear search
+          </Link>
+        )}
+      </form>
+
       <div className="card overflow-x-auto">
         {shown.length === 0 ? (
           <Empty>
@@ -257,7 +279,8 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
             {status && status !== "OPEN" ? ` with status ${VENDOR_REG_LABEL[status as VendorRegStatus]}` : ""}
             {stage ? ` (${VENDOR_REG_STAGES.find((g) => g.key === stage)!.label.toLowerCase()})` : ""}
             {scopeWord}
-            {bu ? ` in ${bu.name}` : ""}.
+            {bu ? ` in ${bu.name}` : ""}
+            {search ? ` matching "${search}"` : ""}.
           </Empty>
         ) : (
           <table className="table">
@@ -266,6 +289,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
                 <th>Client</th>
                 <th>Registration</th>
                 <th>Status</th>
+                <th>Registration status</th>
                 <th>Assigned to</th>
                 <th>Due</th>
                 <th>Vendor code</th>
@@ -283,8 +307,8 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
                   <td>{r.title}</td>
                   <td>
                     <Badge tone={VENDOR_REG_TONE[r.status]}>{VENDOR_REG_LABEL[r.status]}</Badge>
-                    {r.registrationStatus && <div className="mt-1 max-w-xs text-xs text-slate-600">{r.registrationStatus}</div>}
                   </td>
+                  <td className="min-w-[12rem] max-w-xs whitespace-pre-wrap text-slate-600">{r.registrationStatus ?? <span className="text-slate-400">—</span>}</td>
                   <td>{r.assignee ?? <span className="text-slate-400">Unassigned</span>}</td>
                   <td className={`whitespace-nowrap ${overdue(r) ? "font-medium text-red-600" : ""}`}>{r.dueDate ? day(r.dueDate) : "—"}</td>
                   <td>{r.vendorCode ?? "—"}</td>

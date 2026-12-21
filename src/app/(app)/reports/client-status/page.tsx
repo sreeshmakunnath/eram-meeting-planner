@@ -126,7 +126,7 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
                       <Link href={`/clients/${r.id}?tab=meetings`} className="link">
                         {r.name}
                       </Link>
-                      <ClientTags vendorCode={r.vendorCode} />
+                      <ClientTags vendorCode={r.vendorCode} vendorReg={r.vendorReg} />
                       <div className="text-xs text-slate-500">
                         {r.location}
                         {r.owner ? ` · ${r.owner}` : ""}

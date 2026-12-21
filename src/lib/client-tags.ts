@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { VendorRegStatus } from "./vendor-reg";
 
 // Subqueries for the outer "clients" row. They name "clients"."id" / "clients"."name" explicitly: drizzle leaves
 // columns unqualified in a one-table query, and an unqualified "id" inside a subquery would bind to the
@@ -14,6 +15,16 @@ export const vendorRegisteredSql = () =>
   sql<
     string | null
   >`(select coalesce(vr.vendor_code, '') from vendor_registrations vr where vr.client_id = ${outerId} and vr.status = 'COMPLETED' order by vr.completed_at desc nulls last limit 1)`;
+
+/**
+ * The client's vendor registration that has been started but isn't completed (latest update first): its
+ * status and registration status in words; null when none has moved past Not started.
+ */
+export const vendorRegStartedSql = () =>
+  sql<{
+    status: VendorRegStatus;
+    detail: string | null;
+  } | null>`(select json_build_object('status', vr.status, 'detail', vr.registration_status) from vendor_registrations vr where vr.client_id = ${outerId} and vr.status not in ('NOT_STARTED', 'COMPLETED') order by vr.updated_at desc limit 1)`;
 
 /**
  * For Super Admins only: codes of the other business units that have a client of the same name (the same

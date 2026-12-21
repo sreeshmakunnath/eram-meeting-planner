@@ -4,7 +4,7 @@ import { Badge, Empty, labelize, PageHeader, statusTone } from "@/components/ui"
 import { db, schema } from "@/db";
 import { countActive, FilterBar, FilterField } from "@/components/filters";
 import { clientOfMyTeam, clientVisibleTo, contactVisibleTo } from "@/lib/access";
-import { otherUnitsSql, vendorRegisteredSql } from "@/lib/client-tags";
+import { otherUnitsSql, vendorRegisteredSql, vendorRegStartedSql } from "@/lib/client-tags";
 import { ClientTags } from "@/components/client-tags";
 import { pageHref, pageOf, Pager } from "@/components/pager";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
@@ -63,6 +63,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         businessUnits: sql<string>`(select b.name from business_units b where b.id = ${clients.businessUnitId})`.mapWith(String),
         contacts: sql<number>`(${db.select({ n: sql`count(*)` }).from(schema.clientContacts).where(and(eq(schema.clientContacts.clientId, clients.id), contactVisibleTo(me)))})`.mapWith(Number),
         vendorCode: vendorRegisteredSql(),
+        vendorReg: vendorRegStartedSql(),
         // Super Admins only: the same company is also a client of other units (competition)
         otherUnits: isSuperAdmin(me) ? otherUnitsSql() : sql<string | null>`null`,
       })
@@ -241,7 +242,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                       {c.name}
                     </Link>
                     {c.shortCode && <span className="ml-2 text-xs text-slate-500">{c.shortCode}</span>}
-                    <ClientTags vendorCode={c.vendorCode} otherUnits={c.otherUnits} />
+                    <ClientTags vendorCode={c.vendorCode} vendorReg={c.vendorReg} otherUnits={c.otherUnits} />
                     {importId > 0 && <span className="ml-2">{c.importId === importId ? (
                           <Badge tone="green">Added by upload</Badge>
                         ) : c.changedByUpload ? (

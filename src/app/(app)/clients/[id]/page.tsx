@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, ne, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -192,6 +192,14 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
     .where(and(eq(schema.vendorRegistrations.clientId, id), eq(schema.vendorRegistrations.status, "COMPLETED")))
     .orderBy(desc(schema.vendorRegistrations.completedAt))
     .limit(1);
+  const [vendorStarted] = vendorDone
+    ? []
+    : await db
+        .select({ status: schema.vendorRegistrations.status, detail: schema.vendorRegistrations.registrationStatus })
+        .from(schema.vendorRegistrations)
+        .where(and(eq(schema.vendorRegistrations.clientId, id), notInArray(schema.vendorRegistrations.status, ["NOT_STARTED", "COMPLETED"])))
+        .orderBy(desc(schema.vendorRegistrations.updatedAt))
+        .limit(1);
   const activity =
     tab === "activity"
       ? await db
@@ -216,7 +224,7 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
               </span>
             )}
             <Badge tone={statusTone(client.status)}>{labelize(client.status)}</Badge>
-            <ClientTags vendorCode={vendorDone ? (vendorDone.code ?? "") : null} />
+            <ClientTags vendorCode={vendorDone ? (vendorDone.code ?? "") : null} vendorReg={vendorStarted ?? null} />
             <Link href={`/meetings/new?client=${id}`} className="btn-secondary">
               New meeting
             </Link>
