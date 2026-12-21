@@ -64,8 +64,16 @@ export function ClientImportForm({ action }: { action: (s: ClientImportResult | 
       {state && !state.error && (
         <div className="card space-y-3 p-5 text-sm">
           <p className="text-base font-semibold text-navy">
-            {state.checkOnly ? "Check result: nothing has been saved yet." : "Import finished."}
+            {state.checkOnly ? "Check result: nothing has been saved yet." : `Import finished. Saved as upload #${state.importId}.`}
           </p>
+          {!state.checkOnly && state.importId && (
+            <p className="text-slate-600">
+              Everything this upload added is tagged with its number, and the values it changed on existing clients are kept.{" "}
+              <a href={`/clients?import=${state.importId}`} className="link">
+                See the clients from upload #{state.importId}
+              </a>
+            </p>
+          )}
           <ul className="grid gap-2 sm:grid-cols-3">
             <li className="rounded-md border border-slate-200 px-3 py-2">
               <div className="text-2xl font-bold text-navy">{n(state.created)}</div>

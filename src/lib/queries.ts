@@ -36,6 +36,18 @@ export async function territoryOptions(me: SessionUser) {
     .orderBy(sql`lower(trim(${t}))`);
   return rows.map((r) => r.name);
 }
+/** Bulk uploads that added or changed a client the viewer can see, newest first (for the clients list's Upload filter). */
+export async function importOptions(me: SessionUser) {
+  const c = schema.clients;
+  const i = schema.clientImports;
+  const touched = sql`(${c.importId} = ${i.id} or exists (select 1 from client_import_changes x where x.import_id = ${i.id} and x.client_id = ${c.id}))`;
+  return db
+    .select({ id: i.id, fileName: i.fileName, createdAt: i.createdAt })
+    .from(i)
+    .where(sql`exists (select 1 from ${c} where ${touched} and ${clientVisibleTo(me) ?? sql`true`})`)
+    .orderBy(sql`${i.id} desc`)
+    .limit(50);
+}
 export const activeGroups = () =>
   db
     .select({ id: schema.groups.id, name: schema.groups.name })

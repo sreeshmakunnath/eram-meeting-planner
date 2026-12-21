@@ -3,7 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, Empty, Field, fmtDateTime, labelize, Notice, PageHeader, statusTone, Tabs } from "@/components/ui";
+import { Badge, Empty, Field, fmtDate, fmtDateTime, labelize, Notice, PageHeader, statusTone, Tabs } from "@/components/ui";
 import { db, schema } from "@/db";
 import { addContact, approveClient, deleteContact, mergeClient, restoreContact, setContactSharing, setPrimaryContact } from "@/lib/actions/clients";
 import { canApproveClient, canManageClient, canSeeClient, clientVisibleTo, contactVisibleTo, usersWhoCanSeeClient } from "@/lib/access";
@@ -104,6 +104,13 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
       })
     : undefined;
   if (!client || !(await canSeeClient(me, id))) notFound();
+  // Bulk uploads that added or changed this client
+  const uploads = await db.execute<{ id: number; file_name: string; created_at: string; by: string | null; added: boolean; fields: string[] | null }>(sql`
+    select i.id, i.file_name, i.created_at, u.full_name as by, (i.id = ${client.importId ?? 0}) as added,
+      (select array_agg(k) from client_import_changes x, jsonb_object_keys(x.after) k where x.import_id = i.id and x.client_id = ${id}) as fields
+    from client_imports i left join users u on u.id = i.created_by_id
+    where i.id = ${client.importId ?? 0} or exists (select 1 from client_import_changes x where x.import_id = i.id and x.client_id = ${id})
+    order by i.id`);
   const editable = await canManageClient(me, client);
   const canApprove = client.status === "PENDING_REVIEW" && (await canApproveClient(me, client));
   const canMerge = canApprove && isAdmin(me) && editable;
@@ -297,6 +304,28 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
                 <dd>{v || "—"}</dd>
               </div>
             ))}
+            {uploads.rows.length > 0 && (
+              <div>
+                <dt className="text-xs uppercase tracking-wide text-slate-500">Bulk uploads</dt>
+                {uploads.rows.map((r) => (
+                  <dd key={r.id}>
+                    {r.added ? "Added" : `Changed (${(r.fields ?? []).map((f) => labelize(f.replace(/Id$/, "").replace(/([A-Z])/g, "_$1"))).join(", ") || "no fields"})`} by upload{" "}
+                    {isAdmin(me) ? (
+                      <Link href={`/clients?import=${r.id}`} className="link">
+                        #{r.id}
+                      </Link>
+                    ) : (
+                      `#${r.id}`
+                    )}
+                    <span className="text-xs text-slate-500">
+                      {" "}
+                      · {r.file_name} · {fmtDate(new Date(r.created_at))}
+                      {r.by ? ` · ${r.by}` : ""}
+                    </span>
+                  </dd>
+                ))}
+              </div>
+            )}
             <div>
               <dt className="text-xs uppercase tracking-wide text-slate-500">Account group</dt>
               <dd>

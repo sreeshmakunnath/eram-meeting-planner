@@ -175,6 +175,8 @@ export const clients = pgTable(
     status: clientStatusEnum("status").default("ACTIVE").notNull(),
     notes: text("notes"),
     createdById: integer("created_by_id").references(() => users.id),
+    /** The bulk upload that created the client, if any (see clientImports). */
+    importId: integer("import_id").references((): AnyPgColumn => clientImports.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -184,6 +186,7 @@ export const clients = pgTable(
     index("clients_status_idx").on(t.status),
     index("clients_bu_idx").on(t.businessUnitId),
     index("clients_territory_idx").on(sql`lower(${t.territory})`),
+    index("clients_import_idx").on(t.importId),
     uniqueIndex("clients_name_bu_lower_idx").on(sql`lower(${t.name})`, t.businessUnitId),
   ],
 );
@@ -207,9 +210,43 @@ export const clientContacts = pgTable(
     /** Deleting only flags the contact; Super Admins can still see and restore it. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedById: integer("deleted_by_id").references(() => users.id, { onDelete: "set null" }),
+    /** The bulk upload that added the contact, if any. */
+    importId: integer("import_id").references((): AnyPgColumn => clientImports.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("client_contacts_client_idx").on(t.clientId)],
+  (t) => [index("client_contacts_client_idx").on(t.clientId), index("client_contacts_import_idx").on(t.importId)],
+);
+
+/**
+ * One bulk upload of clients (a real one, not "Check only"). Clients and contacts it adds carry its id, and the
+ * values it overwrote on existing clients are kept in clientImportChanges, so an upload can be traced and undone.
+ */
+export const clientImports = pgTable("client_imports", {
+  id: serial("id").primaryKey(),
+  fileName: varchar("file_name", { length: 255 }).notNull(),
+  createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+  created: integer("created").default(0).notNull(),
+  updated: integer("updated").default(0).notNull(),
+  contactsAdded: integer("contacts_added").default(0).notNull(),
+  skipped: integer("skipped").default(0).notNull(),
+  createdAt: createdAt(),
+});
+
+/** An existing client an upload changed: the fields it set, with their values before and after. */
+export const clientImportChanges = pgTable(
+  "client_import_changes",
+  {
+    id: serial("id").primaryKey(),
+    importId: integer("import_id")
+      .notNull()
+      .references(() => clientImports.id, { onDelete: "cascade" }),
+    clientId: integer("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    before: jsonb("before").$type<Record<string, unknown>>().notNull(),
+    after: jsonb("after").$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [index("client_import_changes_import_idx").on(t.importId), index("client_import_changes_client_idx").on(t.clientId)],
 );
 
 /** People a contact is shared with individually ("Selected people"); `shared` = everyone who can see the client. */

@@ -7,9 +7,9 @@ import { clientOfMyTeam, clientVisibleTo, contactVisibleTo } from "@/lib/access"
 import { otherUnitsSql, vendorRegisteredSql } from "@/lib/client-tags";
 import { ClientTags } from "@/components/client-tags";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
-import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, INDUSTRIES, territoryOptions } from "@/lib/queries";
+import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, importOptions, INDUSTRIES, territoryOptions } from "@/lib/queries";
 
-type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string };
+type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string };
 
 export default async function ClientsPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
@@ -33,11 +33,17 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   else if (searchParams.industry) where.push(sql`lower(trim(${clients.industry})) = lower(${searchParams.industry.trim()})`);
   if (searchParams.territory === "-") where.push(sql`coalesce(trim(${clients.territory}), '') = ''`);
   else if (searchParams.territory) where.push(sql`lower(trim(${clients.territory})) = lower(${searchParams.territory.trim()})`);
-  const status = searchParams.status ?? "ACTIVE";
+  // Upload: the clients a bulk upload added or changed
+  const importId = Number(searchParams.import) || 0;
+  if (importId)
+    where.push(
+      sql`(${clients.importId} = ${importId} or exists (select 1 from client_import_changes x where x.import_id = ${importId} and x.client_id = ${clients.id}))`,
+    );
+  const status = searchParams.status ?? (importId ? "ALL" : "ACTIVE");
   if (status === "ACTIVE" || status === "INACTIVE" || status === "PENDING_REVIEW") where.push(eq(clients.status, status));
   if (status === "CURRENT") where.push(sql`${clients.status} <> 'INACTIVE'`);
 
-  const [rows, owners, [{ pending }], bus, territories] = await Promise.all([
+  const [rows, owners, [{ pending }], bus, territories, uploads] = await Promise.all([
     db
       .select({
         id: clients.id,
@@ -50,6 +56,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         bdStage: clients.bdStage,
         territory: clients.territory,
         status: clients.status,
+        importId: clients.importId,
         owner: users.fullName,
         businessUnits: sql<string>`(select b.name from business_units b where b.id = ${clients.businessUnitId})`.mapWith(String),
         contacts: sql<number>`(${db.select({ n: sql`count(*)` }).from(schema.clientContacts).where(and(eq(schema.clientContacts.clientId, clients.id), contactVisibleTo(me)))})`.mapWith(Number),
@@ -69,6 +76,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       .where(isSuperAdmin(me) ? undefined : inArray(schema.businessUnits.id, me.buIds))
       .orderBy(asc(schema.businessUnits.name)),
     territoryOptions(me),
+    isAdmin(me) ? importOptions(me) : Promise.resolve([]),
   ]);
 
   const csv = new URLSearchParams(searchParams as Record<string, string>).toString();
@@ -102,7 +110,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
 <FilterBar
         keep={{ country: searchParams.country }}
         clearHref="/clients"
-        active={countActive(searchParams, ["q", "bu", "industry", "territory", "type", "stage", "owner", "status"], { status: "ACTIVE" })}
+        active={countActive(searchParams, ["q", "bu", "industry", "territory", "type", "stage", "owner", "status", "import"], { status: importId ? "ALL" : "ACTIVE" })}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={searchParams.q} placeholder="Name, short code or city" className="input" />
@@ -139,6 +147,19 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                 </option>
               ))}
               <option value="-">Not set</option>
+            </select>
+          </FilterField>
+        )}
+        {(uploads.length > 0 || importId > 0) && (
+          <FilterField label="Upload">
+            <select name="import" defaultValue={searchParams.import ?? ""} className="input">
+              <option value="">Any</option>
+              {uploads.map((u) => (
+                <option key={u.id} value={u.id}>
+                  #{u.id} {u.fileName} ({u.createdAt.toISOString().slice(0, 10)})
+                </option>
+              ))}
+              {importId > 0 && !uploads.some((u) => u.id === importId) && <option value={importId}>#{importId}</option>}
             </select>
           </FilterField>
         )}
@@ -212,6 +233,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                     </Link>
                     {c.shortCode && <span className="ml-2 text-xs text-slate-500">{c.shortCode}</span>}
                     <ClientTags vendorCode={c.vendorCode} otherUnits={c.otherUnits} />
+                    {importId > 0 && <span className="ml-2">{c.importId === importId ? <Badge tone="green">Added by upload</Badge> : <Badge tone="amber">Changed by upload</Badge>}</span>}
                   </td>
                   <td>{labelize(c.type)}</td>
                   <td className="text-slate-600">{c.businessUnits || "—"}</td>

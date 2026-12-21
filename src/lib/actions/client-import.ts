@@ -17,6 +17,7 @@ type Issue = { row: number; client: string; message: string };
 export type ClientImportResult = {
   error?: string;
   checkOnly?: boolean;
+  importId?: number; // the upload's number, once saved
   created?: string[];
   updated?: string[];
   contactsAdded?: number;
@@ -281,23 +282,50 @@ export async function importClients(_: ClientImportResult | undefined, fd: FormD
   };
   if (checkOnly) return result;
 
-  for (const p of plans.values()) {
-    let id = p.existingId;
-    if (id) {
-      if (Object.keys(p.fields).length) await db.update(schema.clients).set(p.fields).where(eq(schema.clients.id, id));
-    } else {
-      // A new client without a business unit gets the importing Admin's primary unit, so it doesn't vanish from view.
-      const businessUnitId = p.buIds[0] ?? me.primaryBu;
-      const [c] = await db
-        .insert(schema.clients)
-        .values({ type: "PROSPECT", status: "ACTIVE", ...p.fields, name: p.name, country: p.fields.country!, businessUnitId, createdById: admin.id })
-        .returning({ id: schema.clients.id });
-      id = c.id;
+  // All or nothing. The upload is recorded: what it adds is tagged with its id, and the values it overwrites are
+  // kept, so it can be traced (client page, Upload filter) and undone.
+  const importId = await db.transaction(async (tx) => {
+    const [imp] = await tx
+      .insert(schema.clientImports)
+      .values({ fileName: file.name.slice(0, 255), createdById: admin.id, created: toCreate.length, updated: toUpdate.length, contactsAdded, skipped: skipped.length })
+      .returning({ id: schema.clientImports.id });
+    for (const p of plans.values()) {
+      let id = p.existingId;
+      if (id) {
+        const keys = Object.keys(p.fields) as (keyof Plan["fields"])[];
+        if (keys.length) {
+          const [old] = await tx.select().from(schema.clients).where(eq(schema.clients.id, id));
+          const before: Record<string, unknown> = {};
+          const after: Record<string, unknown> = {};
+          for (const k of keys)
+            if (old[k] !== p.fields[k]) {
+              before[k] = old[k];
+              after[k] = p.fields[k];
+            }
+          if (Object.keys(after).length) {
+            await tx.update(schema.clients).set(p.fields).where(eq(schema.clients.id, id));
+            await tx.insert(schema.clientImportChanges).values({ importId: imp.id, clientId: id, before, after });
+          }
+        }
+      } else {
+        // A new client without a business unit gets the importing Admin's primary unit, so it doesn't vanish from view.
+        const businessUnitId = p.buIds[0] ?? me.primaryBu;
+        const [c] = await tx
+          .insert(schema.clients)
+          .values({ type: "PROSPECT", status: "ACTIVE", ...p.fields, name: p.name, country: p.fields.country!, businessUnitId, createdById: admin.id, importId: imp.id })
+          .returning({ id: schema.clients.id });
+        id = c.id;
+      }
+      if (p.contacts.length)
+        await tx
+          .insert(schema.clientContacts)
+          .values(p.contacts.map((c, i) => ({ ...c, clientId: id!, isPrimary: !p.hasPrimary && i === 0, ownerId: admin.id, importId: imp.id })));
     }
-    if (p.contacts.length)
-      await db.insert(schema.clientContacts).values(p.contacts.map((c, i) => ({ ...c, clientId: id!, isPrimary: !p.hasPrimary && i === 0, ownerId: admin.id })));
-  }
+    return imp.id;
+  });
+  result.importId = importId;
   await audit(admin.id, "CLIENTS_IMPORTED", "client", null, {
+    importId,
     file: file.name,
     created: toCreate.length,
     updated: toUpdate.length,
