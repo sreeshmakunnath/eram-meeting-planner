@@ -223,6 +223,8 @@ export const clientContacts = pgTable(
  */
 export const clientImports = pgTable("client_imports", {
   id: serial("id").primaryKey(),
+  /** What was uploaded: CLIENTS (client upload), VENDOR_REGS (vendor registration upload) or CONTACTS. */
+  kind: varchar("kind", { length: 20 }).default("CLIENTS").notNull(),
   fileName: varchar("file_name", { length: 255 }).notNull(),
   createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
   created: integer("created").default(0).notNull(),
@@ -231,6 +233,26 @@ export const clientImports = pgTable("client_imports", {
   skipped: integer("skipped").default(0).notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * A record an upload (vendor registrations, contacts) changed: the fields it set, with their values before and
+ * after. Client uploads keep theirs in clientImportChanges.
+ */
+export const importChanges = pgTable(
+  "import_changes",
+  {
+    id: serial("id").primaryKey(),
+    importId: integer("import_id")
+      .notNull()
+      .references(() => clientImports.id, { onDelete: "cascade" }),
+    /** vendor_reg or contact */
+    entity: varchar("entity", { length: 20 }).notNull(),
+    recordId: integer("record_id").notNull(),
+    before: jsonb("before").$type<Record<string, unknown>>().notNull(),
+    after: jsonb("after").$type<Record<string, unknown>>().notNull(),
+  },
+  (t) => [index("import_changes_import_idx").on(t.importId), index("import_changes_record_idx").on(t.entity, t.recordId)],
+);
 
 /** An existing client an upload changed: the fields it set, with their values before and after. */
 export const clientImportChanges = pgTable(
@@ -841,10 +863,12 @@ export const vendorRegistrations = pgTable(
     notes: text("notes"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    /** The bulk upload that created the registration, if any. */
+    importId: integer("import_id").references((): AnyPgColumn => clientImports.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("vendor_reg_client_idx").on(t.clientId), index("vendor_reg_assignee_idx").on(t.assigneeId, t.status)],
+  (t) => [index("vendor_reg_client_idx").on(t.clientId), index("vendor_reg_assignee_idx").on(t.assigneeId, t.status), index("vendor_reg_import_idx").on(t.importId)],
 );
 
 /** Documents for a registration: a name and a link (SharePoint for now; S3 later via storage_key). */

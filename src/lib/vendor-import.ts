@@ -12,6 +12,7 @@ type Issue = { row: number; client: string; message: string };
 export type VendorImportResult = {
   error?: string;
   checkOnly?: boolean;
+  importId?: number; // the upload's number, once saved
   created?: string[];
   updated?: string[];
   skipped?: Issue[]; // rows not imported, and why
@@ -35,6 +36,15 @@ for (const s of VENDOR_REG_STATUSES) {
 }
 statusOf.set("onhold", "ON_HOLD");
 statusOf.set("done", "COMPLETED");
+statusOf.set("inprocess", "IN_PROGRESS");
+
+/** Excel's escaped carriage returns out; placeholders such as N/A or None count as empty. */
+const clean = (s: string) => {
+  const t = s.replace(/_x000d_/gi, "").replace(/\r\n?/g, "\n").trim();
+  return /^(n\/?a|none|nil|null|-+)$/i.test(t) ? "" : t;
+};
+const sameValue = (a: unknown, b: unknown) =>
+  a instanceof Date || b instanceof Date ? (a as Date | null)?.getTime?.() === (b as Date | null)?.getTime?.() : (a ?? null) === (b ?? null);
 
 /**
  * Imports vendor registrations from an Excel sheet: one row per registration. Admins only, for clients in their
@@ -112,7 +122,7 @@ export async function runVendorImport(admin: SessionUser, file: File | null, che
   for (let r = headerRow + 1; r <= ws.rowCount; r++) {
     const row = ws.getRow(r);
     const cell = (k: VendorField) => (col[k] ? row.getCell(col[k]!).value : null);
-    const values = Object.fromEntries(VENDOR_IMPORT_COLUMNS.map((s) => [s.key, text(cell(s.key)).trim()])) as Record<VendorField, string>;
+    const values = Object.fromEntries(VENDOR_IMPORT_COLUMNS.map((s) => [s.key, clean(text(cell(s.key)))])) as Record<VendorField, string>;
     if (!Object.values(values).some(Boolean)) continue; // blank row
 
     const label = values.client || "—";
@@ -157,18 +167,41 @@ export async function runVendorImport(admin: SessionUser, file: File | null, che
       if (d) data.dueDate = d;
       else problems.push(`Due date "${values.dueDate}" isn't a date`);
     }
+    const noteLines: string[] = [];
     if (values.portalUrl) {
       const u = /^https?:\/\//i.test(values.portalUrl) ? values.portalUrl : `https://${values.portalUrl}`;
-      if (/^https?:\/\/\S+\.\S+$/i.test(u) && u.length <= 500) data.portalUrl = u;
-      else problems.push(`Portal URL "${values.portalUrl}" doesn't look like a web address`);
+      if (/^https?:\/\/\S+\.\S+$/i.test(u) && !/\s/.test(values.portalUrl) && u.length <= 500) data.portalUrl = u;
+      else {
+        // e.g. "SAP Ariba": kept in the notes rather than losing the row
+        noteLines.push(`Portal: ${values.portalUrl}`);
+        warnings.push({ row: r, client: client.name, message: `Portal "${values.portalUrl.slice(0, 60)}" isn't a web address, so it was put in the notes.` });
+      }
     }
+    // Dates from the old system
+    const dateOf = (k: "lastUpdated" | "completedOn", label: string) => {
+      if (!values[k]) return null;
+      const d = asDate(cell(k)) ?? asDate(values[k]);
+      if (!d) problems.push(`${label} "${values[k]}" isn't a date`);
+      return d ? new Date(`${d}T12:00:00+03:00`) : null;
+    };
+    const lastUpdated = dateOf("lastUpdated", "Last updated");
+    const completedOn = dateOf("completedOn", "Completed on");
     if (problems.length) {
       skipped.push({ row: r, client: client.name, message: `${problems.join("; ")}.` });
       continue;
     }
     if (values.portalUsername) data.portalUsername = values.portalUsername;
     if (values.vendorCode) data.vendorCode = values.vendorCode;
-    if (values.notes) data.notes = values.notes;
+    noteLines.unshift(
+      ...[
+        values.notes,
+        values.statusDetail && `Status detail: ${values.statusDetail}`,
+        values.followUp && `Follow-up: ${values.followUp}`,
+        values.remarks && `Remarks: ${values.remarks}`,
+        values.response && `Response: ${values.response}`,
+      ].filter((x): x is string => !!x),
+    );
+    if (noteLines.length) data.notes = noteLines.join("\n");
 
     // The assignee must belong to the client's unit, so they can see the client
     if (values.assignee) {
@@ -181,11 +214,15 @@ export async function runVendorImport(admin: SessionUser, file: File | null, che
     }
 
     const status = data.status ?? existing?.status ?? "NOT_STARTED";
-    if (data.status) data.completedAt = status === "COMPLETED" ? (existing?.completedAt ?? new Date()) : null;
+    if (data.status) data.completedAt = status === "COMPLETED" ? (completedOn ?? existing?.completedAt ?? lastUpdated ?? new Date()) : null;
+    else if (completedOn && status === "COMPLETED") data.completedAt = completedOn;
+    if (lastUpdated) data.updatedAt = lastUpdated;
     if (existing) {
       // Only cells that change something count
-      for (const k of Object.keys(data) as (keyof Plan["data"])[]) if (k !== "completedAt" && (data[k] ?? null) === ((existing as Record<string, unknown>)[k] ?? null)) delete data[k];
-      if (!data.status) delete data.completedAt;
+      for (const k of Object.keys(data) as (keyof Plan["data"])[]) if (k !== "completedAt" && k !== "updatedAt" && sameValue(data[k], (existing as Record<string, unknown>)[k])) delete data[k];
+      if (!data.status && !completedOn) delete data.completedAt;
+      if (data.completedAt !== undefined && sameValue(data.completedAt, existing.completedAt)) delete data.completedAt;
+      if (Object.keys(data).every((k) => k === "updatedAt")) delete data.updatedAt;
       if (!Object.keys(data).length) {
         warnings.push({ row: r, client: client.name, message: `"${title}" already has these values; nothing to change.` });
         plans.set(key, { row: r, label: `${client.name}: ${title}`, clientId: client.id, clientName: client.name, existing, data });
@@ -207,18 +244,45 @@ export async function runVendorImport(admin: SessionUser, file: File | null, che
   if (checkOnly) return result;
 
   const assigned: { userId: number; clientId: number; clientName: string; title: string }[] = [];
-  for (const p of toCreate) {
-    const [reg] = await db
-      .insert(schema.vendorRegistrations)
-      .values({ ...p.data, clientId: p.clientId, createdById: admin.id })
-      .returning();
-    await audit(admin.id, "VENDOR_REG_CREATED", "client", p.clientId, { registrationId: reg.id, title: reg.title, assigneeId: reg.assigneeId, imported: true });
-    if (reg.assigneeId && reg.assigneeId !== admin.id) assigned.push({ userId: reg.assigneeId, clientId: p.clientId, clientName: p.clientName, title: reg.title });
+  // All or nothing, recorded as an upload: new registrations carry its id and the values it overwrote are kept,
+  // so it can be traced and undone (scripts/undo-client-import.mts).
+  const json = (v: unknown) => (v instanceof Date ? v.toISOString() : (v ?? null));
+  const { importId, created } = await db.transaction(async (tx) => {
+    const [imp] = await tx
+      .insert(schema.clientImports)
+      .values({ kind: "VENDOR_REGS", fileName: file.name.slice(0, 255), createdById: admin.id, created: toCreate.length, updated: toUpdate.length, skipped: skipped.length })
+      .returning({ id: schema.clientImports.id });
+    const created: Reg[] = [];
+    for (const p of toCreate) {
+      const [reg] = await tx
+        .insert(schema.vendorRegistrations)
+        .values({ ...p.data, clientId: p.clientId, createdById: admin.id, importId: imp.id })
+        .returning();
+      created.push(reg);
+    }
+    for (const p of toUpdate) {
+      const reg = p.existing!;
+      const keys = Object.keys(p.data) as (keyof Reg)[];
+      await tx.insert(schema.importChanges).values({
+        importId: imp.id,
+        entity: "vendor_reg",
+        recordId: reg.id,
+        before: Object.fromEntries(keys.map((k) => [k, json(reg[k])])),
+        after: Object.fromEntries(keys.map((k) => [k, json((p.data as Record<string, unknown>)[k])])),
+      });
+      await tx.update(schema.vendorRegistrations).set(p.data).where(and(eq(schema.vendorRegistrations.id, reg.id), eq(schema.vendorRegistrations.clientId, p.clientId)));
+    }
+    return { importId: imp.id, created };
+  });
+  result.importId = importId;
+  for (const reg of created) {
+    const p = toCreate.find((x) => x.clientId === reg.clientId && x.data.title === reg.title)!;
+    await audit(admin.id, "VENDOR_REG_CREATED", "client", reg.clientId, { registrationId: reg.id, title: reg.title, assigneeId: reg.assigneeId, imported: true, importId });
+    if (reg.assigneeId && reg.assigneeId !== admin.id) assigned.push({ userId: reg.assigneeId, clientId: reg.clientId, clientName: p.clientName, title: reg.title });
   }
   for (const p of toUpdate) {
     const reg = p.existing!;
-    await db.update(schema.vendorRegistrations).set(p.data).where(and(eq(schema.vendorRegistrations.id, reg.id), eq(schema.vendorRegistrations.clientId, p.clientId)));
-    const changed = Object.keys(p.data).filter((k) => k !== "completedAt");
+    const changed = Object.keys(p.data).filter((k) => k !== "completedAt" && k !== "updatedAt");
     await audit(admin.id, p.data.status ? "VENDOR_REG_STATUS" : "VENDOR_REG_UPDATED", "client", p.clientId, {
       registrationId: reg.id,
       title: reg.title,
@@ -237,6 +301,6 @@ export async function runVendorImport(admin: SessionUser, file: File | null, che
       href: `/clients/${a.clientId}?tab=vendor`,
       actorId: admin.id,
     });
-  await audit(admin.id, "VENDOR_REGS_IMPORTED", "client", null, { file: file.name, created: toCreate.length, updated: toUpdate.length, skipped: skipped.length });
+  await audit(admin.id, "VENDOR_REGS_IMPORTED", "client", null, { importId, file: file.name, created: toCreate.length, updated: toUpdate.length, skipped: skipped.length });
   return result;
 }

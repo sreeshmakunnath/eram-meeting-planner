@@ -38,6 +38,11 @@ export default async function VendorImportPage() {
             it: filled-in cells overwrite, empty cells keep the current value. The person assigned must be a member of the client&apos;s business unit; they get an in-app notice, no
             email.
           </p>
+          <p>
+            <b>Moving from another system?</b> Status detail, Follow-up comments, Remarks and Response / source are added to the registration&apos;s notes as labelled lines, and
+            Last updated / Completed on keep the old system&apos;s dates. Placeholders such as N/A or None are treated as empty. Upload the clients first (client upload), then this
+            sheet.
+          </p>
           <p>Portal passwords aren&apos;t imported. Add them on each registration, where they are stored encrypted.</p>
         </div>
         <VendorImportForm action={importVendorRegistrations} />

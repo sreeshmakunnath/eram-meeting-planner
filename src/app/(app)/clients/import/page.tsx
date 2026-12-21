@@ -37,6 +37,13 @@ export default async function ClientImportPage() {
           value, and contacts are only added. A new client goes in the business unit on its row (an existing client stays in its unit). Names close to an existing client, like &quot;Sabbic&quot; and SABIC, are held back as possible duplicates. No
           emails are sent.
         </p>
+        <p>
+          Contacts in a separate sheet, or contacts that belong to someone else?{" "}
+          <Link href="/clients/contacts-import" className="link">
+            Use the contacts import
+          </Link>
+          : it sets each contact&apos;s owner and whether it&apos;s shared.
+        </p>
       </div>
       <ClientImportForm action={importClients} />
     </>

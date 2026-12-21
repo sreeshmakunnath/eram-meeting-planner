@@ -8,7 +8,7 @@ import { db, schema } from "@/db";
 import { addContact, approveClient, deleteContact, mergeClient, restoreContact, setContactSharing, setPrimaryContact } from "@/lib/actions/clients";
 import { canApproveClient, canManageClient, canSeeClient, clientVisibleTo, contactVisibleTo, usersWhoCanSeeClient } from "@/lib/access";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
-import { BD_STAGE_LABELS } from "@/lib/queries";
+import { BD_STAGE_LABELS, uploadTouchesClient } from "@/lib/queries";
 import { listMeetings } from "@/lib/meeting-queries";
 import { listTasks } from "@/lib/task-queries";
 import { TaskMiniList } from "@/components/task-mini-list";
@@ -80,6 +80,7 @@ async function loadVendorRegs(clientId: number, meId: number, manage: boolean): 
     notes: r.notes,
     completedAt: r.completedAt?.toISOString() ?? null,
     updatedAt: r.updatedAt.toISOString(),
+    importId: r.importId,
     canWork: manage || r.assigneeId === meId,
     documents: docs
       .filter((d) => d.doc.registrationId === r.id)
@@ -105,11 +106,11 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
     : undefined;
   if (!client || !(await canSeeClient(me, id))) notFound();
   // Bulk uploads that added or changed this client
-  const uploads = await db.execute<{ id: number; file_name: string; created_at: string; by: string | null; added: boolean; fields: string[] | null }>(sql`
-    select i.id, i.file_name, i.created_at, u.full_name as by, (i.id = ${client.importId ?? 0}) as added,
+  const uploads = await db.execute<{ id: number; kind: string; file_name: string; created_at: string; by: string | null; added: boolean; fields: string[] | null }>(sql`
+    select i.id, i.kind, i.file_name, i.created_at, u.full_name as by, (i.id = ${client.importId ?? 0}) as added,
       (select array_agg(k) from client_import_changes x, jsonb_object_keys(x.after) k where x.import_id = i.id and x.client_id = ${id}) as fields
     from client_imports i left join users u on u.id = i.created_by_id
-    where i.id = ${client.importId ?? 0} or exists (select 1 from client_import_changes x where x.import_id = i.id and x.client_id = ${id})
+    where ${uploadTouchesClient(sql`i.id`, id)}
     order by i.id`);
   const editable = await canManageClient(me, client);
   const canApprove = client.status === "PENDING_REVIEW" && (await canApproveClient(me, client));
@@ -309,7 +310,16 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
                 <dt className="text-xs uppercase tracking-wide text-slate-500">Bulk uploads</dt>
                 {uploads.rows.map((r) => (
                   <dd key={r.id}>
-                    {r.added ? "Added" : `Changed (${(r.fields ?? []).map((f) => labelize(f.replace(/Id$/, "").replace(/([A-Z])/g, "_$1"))).join(", ") || "no fields"})`} by upload{" "}
+                    {r.kind === "VENDOR_REGS"
+                      ? "Vendor registrations"
+                      : r.kind === "CONTACTS"
+                        ? "Contacts"
+                        : r.added
+                          ? "Added"
+                          : r.fields?.length
+                            ? `Changed (${r.fields.map((f) => labelize(f.replace(/Id$/, "").replace(/([A-Z])/g, "_$1"))).join(", ")})`
+                            : "Contacts"}{" "}
+                    by upload{" "}
                     {isAdmin(me) ? (
                       <Link href={`/clients?import=${r.id}`} className="link">
                         #{r.id}

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { clientVisibleTo } from "./access";
 import type { SessionUser } from "./auth";
@@ -36,13 +36,27 @@ export async function territoryOptions(me: SessionUser) {
     .orderBy(sql`lower(trim(${t}))`);
   return rows.map((r) => r.name);
 }
-/** Bulk uploads that added or changed a client the viewer can see, newest first (for the clients list's Upload filter). */
+/**
+ * The upload (client_imports id) added or changed the client, or added or changed one of its vendor registrations
+ * or contacts. Both arguments are SQL (columns or values).
+ */
+export const uploadTouchesClient = (importId: SQL | number, clientId: SQL | number) => sql`(
+  exists (select 1 from clients c0 where c0.id = ${clientId} and c0.import_id = ${importId})
+  or exists (select 1 from client_import_changes x where x.import_id = ${importId} and x.client_id = ${clientId})
+  or exists (select 1 from vendor_registrations v where v.client_id = ${clientId} and v.import_id = ${importId})
+  or exists (select 1 from client_contacts k where k.client_id = ${clientId} and k.import_id = ${importId})
+  or exists (select 1 from import_changes x join vendor_registrations v on x.entity = 'vendor_reg' and v.id = x.record_id where x.import_id = ${importId} and v.client_id = ${clientId})
+  or exists (select 1 from import_changes x join client_contacts k on x.entity = 'contact' and k.id = x.record_id where x.import_id = ${importId} and k.client_id = ${clientId}))`;
+
+export const UPLOAD_KIND_LABEL: Record<string, string> = { CLIENTS: "Clients", VENDOR_REGS: "Vendor registrations", CONTACTS: "Contacts" };
+
+/** Bulk uploads that touched a client the viewer can see, newest first (for the clients list's Upload filter). */
 export async function importOptions(me: SessionUser) {
   const c = schema.clients;
   const i = schema.clientImports;
-  const touched = sql`(${c.importId} = ${i.id} or exists (select 1 from client_import_changes x where x.import_id = ${i.id} and x.client_id = ${c.id}))`;
+  const touched = uploadTouchesClient(sql`${i.id}`, sql`${c.id}`);
   return db
-    .select({ id: i.id, fileName: i.fileName, createdAt: i.createdAt })
+    .select({ id: i.id, kind: i.kind, fileName: i.fileName, createdAt: i.createdAt })
     .from(i)
     .where(sql`exists (select 1 from ${c} where ${touched} and ${clientVisibleTo(me) ?? sql`true`})`)
     .orderBy(sql`${i.id} desc`)

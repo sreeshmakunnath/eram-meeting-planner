@@ -60,7 +60,10 @@ export function VendorImportForm({ action }: { action: (s: VendorImportResult | 
 
       {state && !state.error && (
         <div className="card space-y-3 p-5 text-sm">
-          <p className="text-base font-semibold text-navy">{state.checkOnly ? "Check result: nothing has been saved yet." : "Import finished."}</p>
+          <p className="text-base font-semibold text-navy">{state.checkOnly ? "Check result: nothing has been saved yet." : `Import finished. Saved as upload #${state.importId}.`}</p>
+          {!state.checkOnly && state.importId && (
+            <p className="text-slate-600">New registrations are tagged with this upload number and the values it changed are kept, so the upload can be undone if needed.</p>
+          )}
           <ul className="grid gap-2 sm:grid-cols-3">
             <li className="rounded-md border border-slate-200 px-3 py-2">
               <div className="text-2xl font-bold text-navy">{n(state.created)}</div>

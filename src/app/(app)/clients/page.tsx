@@ -7,7 +7,7 @@ import { clientOfMyTeam, clientVisibleTo, contactVisibleTo } from "@/lib/access"
 import { otherUnitsSql, vendorRegisteredSql } from "@/lib/client-tags";
 import { ClientTags } from "@/components/client-tags";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
-import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, importOptions, INDUSTRIES, territoryOptions } from "@/lib/queries";
+import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, importOptions, INDUSTRIES, territoryOptions, UPLOAD_KIND_LABEL, uploadTouchesClient } from "@/lib/queries";
 
 type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string };
 
@@ -35,10 +35,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   else if (searchParams.territory) where.push(sql`lower(trim(${clients.territory})) = lower(${searchParams.territory.trim()})`);
   // Upload: the clients a bulk upload added or changed
   const importId = Number(searchParams.import) || 0;
-  if (importId)
-    where.push(
-      sql`(${clients.importId} = ${importId} or exists (select 1 from client_import_changes x where x.import_id = ${importId} and x.client_id = ${clients.id}))`,
-    );
+  if (importId) where.push(uploadTouchesClient(importId, sql`${clients.id}`));
   const status = searchParams.status ?? (importId ? "ALL" : "ACTIVE");
   if (status === "ACTIVE" || status === "INACTIVE" || status === "PENDING_REVIEW") where.push(eq(clients.status, status));
   if (status === "CURRENT") where.push(sql`${clients.status} <> 'INACTIVE'`);
@@ -57,6 +54,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         territory: clients.territory,
         status: clients.status,
         importId: clients.importId,
+        changedByUpload: importId ? sql<boolean>`exists (select 1 from client_import_changes x where x.import_id = ${importId} and x.client_id = ${clients.id})` : sql<boolean>`false`,
         owner: users.fullName,
         businessUnits: sql<string>`(select b.name from business_units b where b.id = ${clients.businessUnitId})`.mapWith(String),
         contacts: sql<number>`(${db.select({ n: sql`count(*)` }).from(schema.clientContacts).where(and(eq(schema.clientContacts.clientId, clients.id), contactVisibleTo(me)))})`.mapWith(Number),
@@ -92,9 +90,14 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
               Export CSV
             </a>
             {isAdmin(me) && (
-              <Link href="/clients/import" className="btn-secondary">
-                Import Excel
-              </Link>
+              <>
+                <Link href="/clients/import" className="btn-secondary">
+                  Import Excel
+                </Link>
+                <Link href="/clients/contacts-import" className="btn-secondary">
+                  Import contacts
+                </Link>
+              </>
             )}
             <Link href="/clients/new" className="btn-primary">
               Add client
@@ -156,7 +159,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
               <option value="">Any</option>
               {uploads.map((u) => (
                 <option key={u.id} value={u.id}>
-                  #{u.id} {u.fileName} ({u.createdAt.toISOString().slice(0, 10)})
+                  #{u.id} {UPLOAD_KIND_LABEL[u.kind] ?? u.kind}: {u.fileName} ({u.createdAt.toISOString().slice(0, 10)})
                 </option>
               ))}
               {importId > 0 && !uploads.some((u) => u.id === importId) && <option value={importId}>#{importId}</option>}
@@ -233,7 +236,13 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
                     </Link>
                     {c.shortCode && <span className="ml-2 text-xs text-slate-500">{c.shortCode}</span>}
                     <ClientTags vendorCode={c.vendorCode} otherUnits={c.otherUnits} />
-                    {importId > 0 && <span className="ml-2">{c.importId === importId ? <Badge tone="green">Added by upload</Badge> : <Badge tone="amber">Changed by upload</Badge>}</span>}
+                    {importId > 0 && <span className="ml-2">{c.importId === importId ? (
+                          <Badge tone="green">Added by upload</Badge>
+                        ) : c.changedByUpload ? (
+                          <Badge tone="amber">Changed by upload</Badge>
+                        ) : (
+                          <Badge tone="blue">Registrations / contacts from upload</Badge>
+                        )}</span>}
                   </td>
                   <td>{labelize(c.type)}</td>
                   <td className="text-slate-600">{c.businessUnits || "—"}</td>

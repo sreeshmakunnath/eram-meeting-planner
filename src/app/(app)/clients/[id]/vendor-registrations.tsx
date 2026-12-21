@@ -27,6 +27,7 @@ export type VendorReg = {
   notes: string | null;
   completedAt: string | null;
   updatedAt: string;
+  importId: number | null;
   canWork: boolean;
   documents: { id: number; name: string; url: string | null; addedBy: string | null; createdAt: string }[];
 };
@@ -194,6 +195,14 @@ function RegistrationCard({ clientId, reg, manage, people }: { clientId: number;
                 <div>
                   <dt className="text-xs text-slate-500">Notes</dt>
                   <dd className="whitespace-pre-wrap">{reg.notes}</dd>
+                </div>
+              )}
+              {reg.importId && (
+                <div>
+                  <dt className="text-xs text-slate-500">Source</dt>
+                  <dd>
+                    Added by upload #{reg.importId} · last updated {day(reg.updatedAt)}
+                  </dd>
                 </div>
               )}
             </dl>
