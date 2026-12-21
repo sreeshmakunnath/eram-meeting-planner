@@ -238,7 +238,7 @@ export default async function BdReport(props: { searchParams: Promise<{ bu?: str
       )}
 
       <p className="mt-6 text-[10px] text-slate-400">
-        ERAM Meeting Planner · {bu.name} · {fmtPlainDate(first)} – {fmtPlainDate(lastDay)} · Each step shows its status today; &quot;Done&quot; dates in bold fall in this month.
+        ERAM Business Plus · {bu.name} · {fmtPlainDate(first)} – {fmtPlainDate(lastDay)} · Each step shows its status today; &quot;Done&quot; dates in bold fall in this month.
       </p>
     </div>
   );

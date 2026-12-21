@@ -18,7 +18,7 @@ export async function buildWorkbook(opts: {
   subtitle?: string;
 }) {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "ERAM Meeting Planner";
+  wb.creator = "ERAM Business Plus";
   const ws = wb.addWorksheet(opts.sheet, { views: [{ state: "frozen", ySplit: opts.subtitle ? 4 : 3 }] });
   const n = opts.columns.length;
   ws.columns = opts.columns.map((c) => ({ width: c.width }));
@@ -94,7 +94,7 @@ export type TemplateColumn = {
 export async function buildImportTemplate(opts: { sheet: string; columns: TemplateColumn[]; howTo: string[]; rows?: number }) {
   const rows = opts.rows ?? 1000;
   const wb = new ExcelJS.Workbook();
-  wb.creator = "ERAM Meeting Planner";
+  wb.creator = "ERAM Business Plus";
   const ws = wb.addWorksheet(opts.sheet, { views: [{ state: "frozen", ySplit: 1 }] });
   ws.columns = opts.columns.map((c) => ({ header: c.header, width: c.width }));
   const head = ws.getRow(1);

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import nodemailer from "nodemailer";
 
-const appName = "ERAM Meeting Planner";
+const appName = "ERAM Business Plus";
 
 // The logo travels inside each email (inline image) rather than as a link: Outlook blocks linked
 // images until the reader allows them, but shows embedded ones straight away.
@@ -35,7 +35,7 @@ function layout(title: string, bodyHtml: string, withLogo: boolean) {
   const header = withLogo
     ? `<table width="100%" cellpadding="0" cellspacing="0"><tr>
         <td style="vertical-align:middle"><img src="cid:${LOGO_CID}" alt="ERAM Holdings" width="139" height="40" style="display:block;width:139px;height:40px;border:0"></td>
-        <td align="right" style="vertical-align:middle;color:#fff;font-size:16px;font-weight:bold">Meeting Planner</td>
+        <td align="right" style="vertical-align:middle;color:#fff;font-size:16px;font-weight:bold">Business Plus</td>
       </tr></table>`
     : `ERAM Holdings · ${appName}`;
   return `<!doctype html><html><body style="margin:0;background:#f4f6fa;font-family:Calibri,Segoe UI,Arial,sans-serif;color:#1f2937">

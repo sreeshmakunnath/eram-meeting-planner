@@ -53,14 +53,14 @@ export function sealRootCertDer() {
 export function addSealPlaceholder(page: PDFPage, rect: number[], at: Date, seal: SealConfig) {
   pdflibAddPlaceholder({
     pdfPage: page,
-    reason: "Approved by every approver in Eram Meeting Planner",
+    reason: "Approved by every approver in ERAM Business Plus",
     contactInfo: "",
     name: seal.name,
-    location: "Eram Meeting Planner",
+    location: "ERAM Business Plus",
     signingTime: at,
     signatureLength: 16384, // room for a longer chain if a bought certificate replaces ours
     widgetRect: rect,
-    appName: "Eram Meeting Planner",
+    appName: "ERAM Business Plus",
   });
 }
 

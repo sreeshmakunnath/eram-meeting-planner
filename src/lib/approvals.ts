@@ -224,7 +224,7 @@ export async function finishApprovedPdf(pdfBytes: Uint8Array, info: CertificateI
 
   page.drawText("Approval certificate", { x: M, y: y - 18, size: 20, font: bold, color: navy });
   y -= 36;
-  text("Added by Eram Meeting Planner when the last approver signed.", M, 9, font, grey);
+  text("Added by ERAM Business Plus when the last approver signed.", M, 9, font, grey);
   y -= 26;
 
   const rows: [string, string][] = [

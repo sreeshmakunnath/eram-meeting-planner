@@ -110,9 +110,9 @@ function readPassword(fd: FormData) {
 async function sendAccountReadyEmail(user: { email: string; fullName: string; username: string }) {
   await sendMail(
     user.email,
-    "Welcome to ERAM Meeting Planner",
+    "Welcome to ERAM Business Plus",
     "Your account is ready",
-    `<p>Hello ${esc(user.fullName)},</p><p>An account has been created for you on ERAM Meeting Planner. Your username is <b>${esc(user.username)}</b>.</p><p>Your administrator will give you your password. Please change it under <b>My profile</b> after you sign in.</p>${button(appUrl("/login"), "Sign in")}`,
+    `<p>Hello ${esc(user.fullName)},</p><p>An account has been created for you on ERAM Business Plus. Your username is <b>${esc(user.username)}</b>.</p><p>Your administrator will give you your password. Please change it under <b>My profile</b> after you sign in.</p>${button(appUrl("/login"), "Sign in")}`,
   );
 }
 
