@@ -12,6 +12,7 @@ import { isEmail } from "@/lib/form";
 import { BD_STAGES, CLIENT_STATUSES, CLIENT_TYPES, parseBdStage } from "@/lib/queries";
 import { norm, text } from "@/lib/xl-read";
 import { normalizeIndustry } from "@/lib/industries";
+import { normalizeCountry } from "@/lib/countries";
 
 type Issue = { row: number; client: string; message: string };
 export type ClientImportResult = {
@@ -189,7 +190,11 @@ export async function importClients(_: ClientImportResult | undefined, fd: FormD
       f.industry = i ?? values.industry;
       if (!i) warnings.push({ row: r, client: name, message: `Industry "${values.industry}" isn't one of the listed industries; it was saved as written.` });
     }
-    setText("country", values.country);
+    if (values.country && f.country === undefined) {
+      const c = normalizeCountry(values.country);
+      f.country = c ?? values.country;
+      if (!c) warnings.push({ row: r, client: name, message: `Country "${values.country}" isn't on the country list; it was saved as written.` });
+    }
     setText("city", values.city);
     setText("targetBatch", values.targetBatch);
     setText("territory", values.territory.replace(/\s+/g, " ").trim());

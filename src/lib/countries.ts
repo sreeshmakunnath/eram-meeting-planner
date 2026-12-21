@@ -58,3 +58,61 @@ export const CURRENCIES = [...COMMON, ...all.filter((c) => !COMMON.includes(c)).
   return { code, name };
 });
 export const isCurrency = (code: string | null | undefined) => !!code && /^[A-Z]{3}$/.test(code) && CURRENCIES.some((c) => c.code === code);
+
+// Country names for clients and bids, which store the name (not the code). The short forms people already use
+// win over the locale's long names, so existing data matches the list as it is.
+const SHORT: Record<string, string> = {
+  US: "USA",
+  GB: "UK",
+  AE: "UAE",
+  TR: "Turkey",
+  CI: "Côte d'Ivoire",
+  CD: "DR Congo",
+  CG: "Congo",
+  HK: "Hong Kong",
+  MO: "Macau",
+  PS: "Palestine",
+};
+export const COUNTRY_NAMES: string[] = COUNTRY_CODES.map((code) => SHORT[code] ?? countryName(code)).sort((a, b) => a.localeCompare(b));
+
+const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[’'.]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+const ALIASES: Record<string, string> = {
+  ksa: "Saudi Arabia",
+  saudi: "Saudi Arabia",
+  "kingdom of saudi arabia": "Saudi Arabia",
+  uae: "UAE",
+  emirates: "UAE",
+  dubai: "UAE",
+  "abu dhabi": "UAE",
+  sharjah: "UAE",
+  "united states of america": "USA",
+  america: "USA",
+  us: "USA",
+  "great britain": "UK",
+  britain: "UK",
+  england: "UK",
+  scotland: "UK",
+  korea: "South Korea",
+  "republic of korea": "South Korea",
+  "ivory coast": "Côte d'Ivoire",
+  turkiye: "Turkey",
+  holland: "Netherlands",
+  "the netherlands": "Netherlands",
+  "russian federation": "Russia",
+};
+const lookup = new Map<string, string>();
+for (const code of COUNTRY_CODES) {
+  const name = SHORT[code] ?? countryName(code);
+  for (const k of [code, name, countryName(code)]) lookup.set(fold(k), name);
+}
+for (const [k, v] of Object.entries(ALIASES)) lookup.set(k, v);
+
+/** The list name for what someone typed ("ksa", "United Arab Emirates", "GABON", "AE" → "Saudi Arabia", "UAE", "Gabon", "UAE"); null if unknown. */
+export const normalizeCountry = (input: string | null | undefined) => (input ? (lookup.get(fold(input)) ?? null) : null);

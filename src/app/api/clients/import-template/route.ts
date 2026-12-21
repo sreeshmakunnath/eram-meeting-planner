@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { CLIENT_IMPORT_COLUMNS, type ClientField } from "@/lib/client-import-columns";
 import { buildImportTemplate, type TemplateColumn, xlsxResponse } from "@/lib/excel";
 import { BD_STAGE_LABELS, BD_STAGES, INDUSTRIES } from "@/lib/queries";
+import { COUNTRY_NAMES } from "@/lib/countries";
 
 /** Empty client import sheet with dropdowns for the fixed lists. Admins only. */
 export async function GET() {
@@ -22,6 +23,7 @@ export async function GET() {
     businessUnits: { title: "Business unit", values: bus.map((b) => b.name), strict: true },
     owner: { title: "Account owner", values: users.map((u) => u.email), strict: false }, // a name or username works too
     industry: { title: "Industry", values: [...INDUSTRIES], strict: false },
+    country: { title: "Country", values: COUNTRY_NAMES, strict: false }, // KSA, Dubai, United States… are matched too
   };
 
   const buf = await buildImportTemplate({

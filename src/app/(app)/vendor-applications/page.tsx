@@ -5,7 +5,7 @@ import { KpiTile } from "@/components/dashboard-charts";
 import { countActive, FilterBar, FilterField } from "@/components/filters";
 import { Badge, Empty, PageHeader, Tabs, fmtDate } from "@/components/ui";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
-import { countryName } from "@/lib/countries";
+import { COUNTRIES, countryName } from "@/lib/countries";
 import { managedUnits } from "@/lib/vendor-app-access";
 import { RECOMMENDATION_LABEL, VA_STATUS_LABEL, VA_STATUS_TONE, type VendorAppStatus } from "@/lib/vendor-app-labels";
 import { VA_FILTER_KEYS, VA_TABS, listVendorApps, vendorAppCounts, vendorAppsByCountry, type VaFilters } from "@/lib/vendor-app-queries";
@@ -111,7 +111,14 @@ export default async function VendorApplicationsPage({ searchParams }: { searchP
           </select>
         </FilterField>
         <FilterField label="Country" size="sm">
-          <input name="country" defaultValue={sp.country ?? ""} className="input uppercase" maxLength={2} placeholder="e.g. AE" />
+          <select name="country" defaultValue={sp.country?.toUpperCase() ?? ""} className="input">
+            <option value="">All</option>
+            {COUNTRIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </select>
         </FilterField>
         {isAdmin(me) && (
           <FilterField label="Assigned to">

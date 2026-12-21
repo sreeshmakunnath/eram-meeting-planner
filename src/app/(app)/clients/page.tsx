@@ -44,7 +44,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   const filter = where.length ? and(...where) : undefined;
   const [{ total }] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(clients).where(filter);
   const pg = pageOf(searchParams.page, total);
-  const [rows, owners, [{ pending }], bus, territories, uploads] = await Promise.all([
+  const [rows, owners, [{ pending }], bus, territories, uploads, countries] = await Promise.all([
     db
       .select({
         id: clients.id,
@@ -82,6 +82,13 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       .orderBy(asc(schema.businessUnits.name)),
     territoryOptions(me),
     isAdmin(me) ? importOptions(me) : Promise.resolve([]),
+    // Countries of the clients this person can see, for the filter
+    db
+      .select({ country: clients.country, n: sql<number>`count(*)`.mapWith(Number) })
+      .from(clients)
+      .where(visible)
+      .groupBy(clients.country)
+      .orderBy(asc(clients.country)),
   ]);
 
   const csv = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "page") as [string, string][]).toString();
@@ -118,9 +125,8 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         </Link>
       )}
 <FilterBar
-        keep={{ country: searchParams.country }}
         clearHref="/clients"
-        active={countActive(searchParams, ["q", "bu", "industry", "territory", "type", "stage", "owner", "status", "import"], { status: importId ? "ALL" : "ACTIVE" })}
+        active={countActive(searchParams, ["q", "bu", "country", "industry", "territory", "type", "stage", "owner", "status", "import"], { status: importId ? "ALL" : "ACTIVE" })}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={searchParams.q} placeholder="Name, short code or city" className="input" />
@@ -145,6 +151,17 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
             ))}
             {searchParams.industry && searchParams.industry !== "-" && !(INDUSTRIES as readonly string[]).includes(searchParams.industry) && <option>{searchParams.industry}</option>}
             <option value="-">Not set</option>
+          </select>
+        </FilterField>
+        <FilterField label="Country" size="sm">
+          <select name="country" defaultValue={searchParams.country ?? ""} className="input">
+            <option value="">All</option>
+            {countries.map((c) => (
+              <option key={c.country} value={c.country}>
+                {c.country} ({c.n})
+              </option>
+            ))}
+            {searchParams.country && !countries.some((c) => c.country.toLowerCase() === searchParams.country!.toLowerCase()) && <option value={searchParams.country}>{searchParams.country}</option>}
           </select>
         </FilterField>
         {territories.length > 0 && (

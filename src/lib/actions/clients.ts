@@ -14,6 +14,7 @@ import { BD_STAGES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/queries";
 import { normalizeIndustry } from "@/lib/industries";
 import { systemLogClientAdded } from "@/lib/system-log";
 import { notifyClientDecision, notifyClientPending } from "@/lib/client-approval";
+import { normalizeCountry } from "@/lib/countries";
 
 function readClient(fd: FormData) {
   const type = str(fd, "type") as (typeof CLIENT_TYPES)[number];
@@ -26,7 +27,10 @@ function readClient(fd: FormData) {
     shortCode: str(fd, "shortCode"),
     type,
     industry: normalizeIndustry(str(fd, "industry")) ?? str(fd, "industry"),
-    country: req(fd, "country", "Country"),
+    country: (() => {
+      const raw = req(fd, "country", "Country");
+      return normalizeCountry(raw) ?? raw.slice(0, 100); // the form offers the list; an old value is kept as it was
+    })(),
     city: str(fd, "city"),
     website,
     accountOwnerId: int(fd, "accountOwnerId"),

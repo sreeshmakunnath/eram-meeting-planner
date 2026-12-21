@@ -24,6 +24,7 @@ import {
 import { FormError, int, req, str, toFormError } from "@/lib/form";
 import { notify } from "@/lib/notifications";
 import { resolveBidProject } from "@/lib/projects";
+import { normalizeCountry } from "@/lib/countries";
 
 type BidInsert = typeof schema.bids.$inferInsert;
 /** Stages that need the submission date and bid value. */
@@ -182,7 +183,7 @@ export async function saveBidOverview(id: number, _: ActionState, fd: FormData):
       tenderCategory: oneOf(TENDER_CATEGORIES, str(fd, "tenderCategory"), "Tender category"),
       bidType: oneOf(BID_TYPES, str(fd, "bidType"), "Bid type", true)!,
       submissionMode: oneOf(SUBMISSION_MODES, str(fd, "submissionMode"), "Submission mode"),
-      country: str(fd, "country"),
+      country: normalizeCountry(str(fd, "country")) ?? str(fd, "country"),
       location: str(fd, "location"),
       site: str(fd, "site"),
       issueDate: day(fd, "issueDate") ?? before.issueDate,

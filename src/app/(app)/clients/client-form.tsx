@@ -12,6 +12,7 @@ import { UnitOwnerFields } from "./unit-owner-fields";
 import { allowedBuIds } from "@/lib/access";
 import { isAdmin, type SessionUser } from "@/lib/auth";
 import { activeBusinessUnits, activeGroups, activeUsers, territoryOptions, BD_STAGE_HINTS, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, INDUSTRIES } from "@/lib/queries";
+import { CountrySelect } from "@/components/country-select";
 
 /** `limited`: the editor can fill in details but not change the account owner or business unit. */
 export async function ClientForm({ me, client, limited = false }: { me: SessionUser; client?: Client; limited?: boolean }) {
@@ -51,12 +52,7 @@ export async function ClientForm({ me, client, limited = false }: { me: SessionU
           </select>
         </Field>
         <Field label="Country *">
-          <input name="country" className="input" defaultValue={client?.country ?? "Saudi Arabia"} maxLength={100} required list="countries" />
-          <datalist id="countries">
-            {["Saudi Arabia", "UAE", "Qatar", "Kuwait", "Bahrain", "Oman", "India", "Spain", "Italy"].map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
+          <CountrySelect value={client?.country ?? "Saudi Arabia"} required />
         </Field>
         <Field label="City">
           <input name="city" className="input" defaultValue={client?.city ?? ""} maxLength={100} />

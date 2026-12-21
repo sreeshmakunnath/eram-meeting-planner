@@ -27,7 +27,7 @@ export const CLIENT_IMPORT_COLUMNS: { key: ClientField; header: string; aliases:
   { key: "shortCode", header: "Short code", aliases: ["shortcode", "code"], width: 12, max: 10, help: "Optional, typed by you, e.g. L&T. Up to 10 characters. The client code (CL-…) is created automatically." },
   { key: "type", header: "Type", aliases: ["type", "clienttype"], width: 12, help: "Client, Prospect, Partner or Vendor. Empty = Prospect." },
   { key: "industry", header: "Industry", aliases: ["industry", "sector"], width: 18, max: 100, help: "One of the listed industries, e.g. EPC & Construction. Detailed descriptions such as Operator (IOC) or Refining (base oils) are matched to their industry." },
-  { key: "country", header: "Country *", aliases: ["country"], width: 16, max: 100, help: "Required for new clients." },
+  { key: "country", header: "Country *", aliases: ["country"], width: 16, max: 100, help: "Required for new clients. Pick from the list; short forms such as KSA, US or Dubai are matched to it." },
   { key: "city", header: "City", aliases: ["city", "location"], width: 16, max: 100, help: "" },
   { key: "website", header: "Website", aliases: ["website", "web", "url"], width: 26, max: 200, help: "https:// is added if missing." },
   { key: "businessUnits", header: "Business unit", aliases: ["businessunit", "businessunits", "bu", "bus"], width: 26, help: "The one unit the client belongs to, e.g. Eram Engineering. Used for new clients; existing clients stay in their unit." },

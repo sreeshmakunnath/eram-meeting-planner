@@ -1,4 +1,5 @@
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { CountrySelect } from "@/components/country-select";
 import { Field } from "@/components/ui";
 import { ClientUnitFields, type ClientOpt, type OwnerOpt, type ProjectOpt } from "../client-unit-fields";
 import { QuotedItems, type QuotedItem } from "./quoted-items";
@@ -121,7 +122,7 @@ export function OverviewForm({
             <Select name="submissionMode" value={bid.submissionMode} options={SUBMISSION_MODES.map((m) => [m, SUBMISSION_MODE_LABEL[m]])} />
           </Field>
           <Field label="Country">
-            <input name="country" className="input" defaultValue={bid.country ?? ""} maxLength={100} />
+            <CountrySelect value={bid.country} />
           </Field>
           <Field label="Location">
             <input name="location" className="input" defaultValue={bid.location ?? ""} maxLength={100} placeholder="e.g. Jubail" />
