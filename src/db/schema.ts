@@ -250,7 +250,7 @@ export const auditLogs = pgTable(
     ip: varchar("ip", { length: 64 }),
     createdAt: createdAt(),
   },
-  (t) => [index("audit_entity_idx").on(t.entity, t.entityId), index("audit_created_idx").on(t.createdAt)],
+  (t) => [index("audit_entity_idx").on(t.entity, t.entityId), index("audit_created_idx").on(t.createdAt), index("audit_user_created_idx").on(t.userId, t.createdAt)],
 );
 
 // ---------- relations (for db.query.* with nested reads) ----------

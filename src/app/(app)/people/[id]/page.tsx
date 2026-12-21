@@ -11,7 +11,8 @@ import { ACTIVITY_LABEL, fmtMinutes } from "@/lib/daily-log";
 import { fmtDay, fmtPlainDate, fmtTime, STATUS_LABEL, STATUS_TONE, TYPE_LABEL } from "@/lib/meetings";
 import { BD_STAGE_LABELS } from "@/lib/queries";
 import { PeriodPicker } from "@/components/period-picker";
-import { canAssessUser, monthLabel, monthsOf, personAudit, personBids, personClients, personDetails, personLog, personMeetings, personTasks, periodOf, periodParams } from "@/lib/people";
+import { canAssessUser, monthLabel, monthsOf, personAudit, personBids, personClients, personDetails, personLog, personMeetings, personTasks, peopleReport, periodOf, periodParams, previousPeriod, type Period } from "@/lib/people";
+import { FLAGS, withInsights } from "@/lib/people-insights";
 import { CATEGORY_LABEL, TASK_STATUS_LABEL, TASK_STATUS_TONE } from "@/lib/tasks";
 
 type Search = { tab?: string; period?: string; from?: string; to?: string };
@@ -38,6 +39,10 @@ export default async function PersonPage(props: { params: Promise<{ id: string }
     canManageUser(me, id),
   ]);
   const audit = tab === "activity" ? await personAudit(id, p) : [];
+  // Activity score: for assessors only, never on your own profile
+  const assess = me.id !== id && tab === "overview";
+  const insight = assess ? await scoreFor(me, id, p) : null;
+  const monthScores = assess && monthsOf(p).length > 1 && monthsOf(p).length <= 13 ? await Promise.all(monthsOf(p).map((ym) => scoreFor(me, id, clip(p, ym), false))) : null;
   const names = tab === "activity" ? await auditNames(audit.map((a) => ({ entity: a.entity, entityId: a.entityId, details: null }))) : null;
 
   const period = new URLSearchParams(periodParams(p)).toString();
@@ -154,6 +159,54 @@ export default async function PersonPage(props: { params: Promise<{ id: string }
         ]}
       />
 
+      {insight && (
+        <section className="card mb-4 grid gap-4 p-4 text-sm lg:grid-cols-3">
+          <div>
+            <div className="text-xs uppercase tracking-wide text-slate-500">Activity score</div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-3xl font-semibold text-navy">{insight.score}</span>
+              <span className="text-slate-400">/ 100</span>
+              <Badge tone={insight.level.tone}>{insight.level.label}</Badge>
+              {insight.previous !== null && insight.previous !== insight.score && (
+                <span className={`text-xs ${insight.score > insight.previous ? "text-emerald-600" : "text-red-600"}`}>
+                  {insight.score > insight.previous ? "▲" : "▼"}
+                  {Math.abs(insight.score - insight.previous)} vs previous {insight.previous}
+                </span>
+              )}
+            </div>
+            <p className="mt-2 text-slate-600">
+              Signed in {insight.signIns} {insight.signIns === 1 ? "time" : "times"}, active on {insight.activeDays} {insight.activeDays === 1 ? "day" : "days"}, {insight.actions} updates
+              in the app.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {insight.flags.length === 0 ? (
+                <span className="text-xs text-slate-500">Nothing flagged.</span>
+              ) : (
+                insight.flags.map((k) => (
+                  <span key={k} className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-800">
+                    {FLAGS[k]}
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+          <ul className="space-y-2 lg:col-span-2">
+            {insight.parts.map((x) => (
+              <li key={x.key} className="grid grid-cols-[8rem_1fr_3rem] items-center gap-3">
+                <span className="text-slate-700">{x.label}</span>
+                <span>
+                  <span className="block h-2 rounded-full bg-slate-100">
+                    <span className={`block h-2 rounded-full ${x.points >= 14 ? "bg-emerald-500" : x.points >= 8 ? "bg-amber-400" : "bg-red-400"}`} style={{ width: `${x.points * 5}%` }} />
+                  </span>
+                  <span className="text-xs text-slate-500">{x.detail}</span>
+                </span>
+                <span className="text-right tabular-nums text-slate-600">{x.points}/20</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {tab === "overview" && months.length > 1 && (
         <section className="card mb-4 overflow-x-auto">
           <h3 className="border-b border-slate-200 px-4 py-3 font-semibold text-navy">Month by month</h3>
@@ -161,6 +214,8 @@ export default async function PersonPage(props: { params: Promise<{ id: string }
             <thead>
               <tr>
                 <th>Month</th>
+                {monthScores && <th className="text-right">Activity score</th>}
+                {monthScores && <th className="text-right">Active days</th>}
                 <th className="text-right">Meetings held</th>
                 <th className="text-right">Bids won</th>
                 <th className="text-right">Won value</th>
@@ -170,9 +225,15 @@ export default async function PersonPage(props: { params: Promise<{ id: string }
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {months.map((r) => (
+              {months.map((r, i) => (
                 <tr key={r.ym}>
                   <td>{monthLabel(r.ym)}</td>
+                  {monthScores && (
+                    <td className="text-right">
+                      <Badge tone={monthScores[i].level.tone}>{monthScores[i].score}</Badge>
+                    </td>
+                  )}
+                  {monthScores && <td className="text-right">{monthScores[i].activeDays || <span className="text-slate-300">0</span>}</td>}
                   <td className="text-right">{r.held || <span className="text-slate-300">0</span>}</td>
                   <td className="text-right">{r.won.length || <span className="text-slate-300">0</span>}</td>
                   <td className="text-right">{r.won.length ? usdShort(sum(r.won)) : <span className="text-slate-300">—</span>}</td>
@@ -479,4 +540,18 @@ const riyadhDay = (d: Date) => new Date(d.getTime() + 3 * 3600_000).toISOString(
 function inPeriod(d: Date, p: { from: string; to: string }) {
   const day = riyadhDay(d);
   return day >= p.from && day <= p.to;
+}
+
+/** One person's activity score for a period, with the previous period for the trend. */
+async function scoreFor(me: Parameters<typeof peopleReport>[0], id: number, p: Period, trend = true) {
+  const prev = previousPeriod(p);
+  const [now, before] = await Promise.all([peopleReport(me, { id }, p), trend ? peopleReport(me, { id }, prev) : []]);
+  return withInsights(now, before, p, prev)[0];
+}
+
+/** One calendar month of the period (cut to the period's own ends). */
+function clip(p: Period, ym: string): Period {
+  const first = `${ym}-01`;
+  const end = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).toISOString().slice(0, 10);
+  return { key: ym, label: monthLabel(ym), from: first < p.from ? p.from : first, to: end > p.to ? p.to : end };
 }

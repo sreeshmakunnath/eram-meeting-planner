@@ -96,6 +96,13 @@ export function periodOf(f: { period?: string; from?: string; to?: string }): Pe
   return preset("month", `${ym}-01`, today);
 }
 
+/** The period of the same length just before this one, for trends. */
+export function previousPeriod(p: Period): Period {
+  const days = Math.round((Date.parse(`${p.to}T00:00:00Z`) - Date.parse(`${p.from}T00:00:00Z`)) / 86400_000) + 1;
+  const to = addDays(p.from, -1);
+  return { key: "custom", from: addDays(to, -(days - 1)), to, label: "Previous period" };
+}
+
 /** Search params that keep the period on links. */
 export const periodParams = (p: Period): Record<string, string> => (p.key === "custom" ? { period: "custom", from: p.from, to: p.to } : { period: p.key });
 
@@ -110,15 +117,20 @@ const startOf = (p: Period) => riyadh(p.from, "00:00");
 const endOf = (p: Period) => new Date(riyadh(p.to, "00:00").getTime() + 86400_000);
 
 // ---------- the people list (collective report) ----------
+/** An open bid not updated for this many days counts as stale. */
+export const STALE_BID_DAYS = 30;
+/** Audit actions that aren't the person working (sign-in attempts, lockouts). */
+const NOT_ACTIONS = ["LOGIN", "LOGIN_FAILED", "ACCOUNT_LOCKED", "APPROVE_PASSWORD_FAILED"];
 const num = (v: unknown) => Number(v ?? 0);
 const byUser = (rows: Record<string, unknown>[], key = "n") => new Map(rows.map((r) => [Number(r.user_id), num(r[key])]));
 
 /** People the viewer may assess, with their figures (each limited to what the viewer can see). */
-export async function peopleReport(me: SessionUser, f: { q?: string; bu?: string; status?: string }, p: Period) {
+export async function peopleReport(me: SessionUser, f: { q?: string; bu?: string; status?: string; id?: number }, p: Period) {
   const where = [peopleVisibleTo(me)];
+  if (f.id) where.push(eq(u.id, f.id));
   if (f.q) where.push(or(sql`${u.fullName} ilike ${`%${f.q}%`}`, sql`${u.designation} ilike ${`%${f.q}%`}`, sql`${u.email} ilike ${`%${f.q}%`}`));
   if (f.bu) where.push(sql`exists (select 1 from user_business_units ub where ub.user_id = ${u.id} and ub.business_unit_id = ${Number(f.bu)})`);
-  where.push(eq(u.status, f.status === "INACTIVE" ? "INACTIVE" : "ACTIVE"));
+  if (!f.id) where.push(eq(u.status, f.status === "INACTIVE" ? "INACTIVE" : "ACTIVE"));
   const people = await db
     .select({
       id: u.id,
@@ -141,7 +153,7 @@ export async function peopleReport(me: SessionUser, f: { q?: string; bu?: string
   const to = endOf(p);
   const today = todayRiyadh();
 
-  const [clients, bids, meetings, tasks, logs] = await Promise.all([
+  const [clients, bids, meetings, tasks, logs, usage, active] = await Promise.all([
     db.execute(sql`select ${schema.clients.accountOwnerId} as user_id, count(*)::int as n from ${schema.clients}
       where ${schema.clients.accountOwnerId} in (${ids}) and ${schema.clients.status} <> 'INACTIVE' and ${clientVisibleTo(me) ?? sql`true`}
       group by 1`),
@@ -149,7 +161,8 @@ export async function peopleReport(me: SessionUser, f: { q?: string; bu?: string
         count(*) filter (where ${inArray(schema.bids.stage, OPEN_BID_STAGES)})::int as open,
         coalesce(sum(${schema.bids.bidValue}) filter (where ${inArray(schema.bids.stage, OPEN_BID_STAGES)}), 0)::float as open_value,
         count(*) filter (where ${schema.bids.stage} = 'WON' and ${schema.bids.closedAt} >= ${from} and ${schema.bids.closedAt} < ${to})::int as won,
-        coalesce(sum(${schema.bids.bidValue}) filter (where ${schema.bids.stage} = 'WON' and ${schema.bids.closedAt} >= ${from} and ${schema.bids.closedAt} < ${to}), 0)::float as won_value
+        coalesce(sum(${schema.bids.bidValue}) filter (where ${schema.bids.stage} = 'WON' and ${schema.bids.closedAt} >= ${from} and ${schema.bids.closedAt} < ${to}), 0)::float as won_value,
+        count(*) filter (where ${inArray(schema.bids.stage, OPEN_BID_STAGES)} and ${schema.bids.updatedAt} < now() - interval '${sql.raw(String(STALE_BID_DAYS))} days')::int as stale
       from ${schema.bids} where ${schema.bids.ownerId} in (${ids}) and ${bidVisibleTo(me) ?? sql`true`} group by 1`),
     db.execute(sql`select p.user_id, count(distinct ${schema.meetings.id})::int as n,
         count(distinct ${schema.meetings.id}) filter (where ${schema.meetings.status} = 'COMPLETED')::int as held
@@ -166,22 +179,40 @@ export async function peopleReport(me: SessionUser, f: { q?: string; bu?: string
       from ${schema.tasks} join task_assignees ta on ta.task_id = ${schema.tasks.id}
       where ta.user_id in (${ids}) and ${taskVisibleTo(me) ?? sql`true`} group by 1`),
     db.execute(sql`select ${schema.dailyLogs.userId} as user_id, count(*)::int as n, count(*) filter (where not ${schema.dailyLogs.system})::int as written,
+        count(distinct ${schema.dailyLogs.logDate}) filter (where not ${schema.dailyLogs.system})::int as log_days,
         coalesce(sum(${schema.dailyLogs.minutes}), 0)::int as minutes
       from ${schema.dailyLogs}
       where ${schema.dailyLogs.userId} in (${ids}) and ${schema.dailyLogs.logDate} >= ${p.from} and ${schema.dailyLogs.logDate} <= ${p.to}
         and ${logVisibleTo(me) ?? sql`true`}
       group by 1`),
+    // Usage: the person's own actions in the app (audit trail). Only counts are shown, so no record filter applies.
+    db.execute(sql`select user_id,
+        count(*) filter (where action = 'LOGIN')::int as sign_ins,
+        count(*) filter (where action not in (${sql.join(NOT_ACTIONS.map((a) => sql`${a}`), sql`, `)}))::int as actions,
+        count(*) filter (where entity in ('bid', 'client') and action not in (${sql.join(NOT_ACTIONS.map((a) => sql`${a}`), sql`, `)}))::int as business
+      from audit_logs where user_id in (${ids}) and created_at >= ${from} and created_at < ${to} group by 1`),
+    // Active days: Riyadh dates with any action in the app or a written daily log
+    db.execute(sql`select user_id, count(distinct d)::int as n from (
+        select user_id, (created_at at time zone 'Asia/Riyadh')::date as d from audit_logs
+          where user_id in (${ids}) and created_at >= ${from} and created_at < ${to} and action not in ('LOGIN_FAILED', 'ACCOUNT_LOCKED')
+        union all
+        select user_id, log_date as d from daily_logs
+          where user_id in (${ids}) and not system and log_date >= ${p.from} and log_date <= ${p.to}
+      ) x group by 1`),
   ]);
   const c = byUser(clients.rows);
   const bidRows = new Map(bids.rows.map((r) => [Number(r.user_id), r]));
   const meet = new Map(meetings.rows.map((r) => [Number(r.user_id), r]));
   const task = new Map(tasks.rows.map((r) => [Number(r.user_id), r]));
   const log = new Map(logs.rows.map((r) => [Number(r.user_id), r]));
+  const use = new Map(usage.rows.map((r) => [Number(r.user_id), r]));
+  const act = byUser(active.rows);
   return people.map((x) => {
     const b = bidRows.get(x.id);
     const m = meet.get(x.id);
     const t = task.get(x.id);
     const l = log.get(x.id);
+    const us = use.get(x.id);
     return {
       ...x,
       clients: c.get(x.id) ?? 0,
@@ -198,6 +229,12 @@ export async function peopleReport(me: SessionUser, f: { q?: string; bu?: string
       logEntries: num(l?.n),
       written: num(l?.written),
       minutes: num(l?.minutes),
+      logDays: num(l?.log_days),
+      staleBids: num(b?.stale),
+      signIns: num(us?.sign_ins),
+      actions: num(us?.actions),
+      businessActions: num(us?.business),
+      activeDays: act.get(x.id) ?? 0,
     };
   });
 }
