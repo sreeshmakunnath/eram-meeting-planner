@@ -26,6 +26,8 @@ import { docApprovalsEnabled } from "@/lib/features";
 import { clientsToApprove } from "@/lib/client-approval";
 import { handoversToDecide } from "@/lib/bid-handovers";
 import { ClientsOverview } from "./clients-overview";
+import { recentClients } from "@/lib/recent-clients";
+import { OPEN_STATUSES, type TaskStatus } from "@/lib/tasks";
 import { fmtDay, fmtPlainDate, fmtTime, involves, riyadh, STATUS_CHIP, STATUS_LABEL, todayRiyadh, visibleTo } from "@/lib/meetings";
 
 function Tile({ label, value, href }: { label: string; value: number | string; href?: string }) {
@@ -112,7 +114,7 @@ async function MyWork({ me }: { me: SessionUser }) {
   const weekStart = riyadh(new Date(Date.parse(`${today}T00:00:00Z`) - dow * 86400_000).toISOString().slice(0, 10), "00:00");
   const weekEnd = new Date(weekStart.getTime() + 7 * 86400_000);
   const now = new Date();
-  const [myGroupList, myWeek, upcoming, [briefsPending], [myActions], myOpen, team, watched, logOptions, toApprove, vendorPending, myBids, docsToSign, handovers] = await Promise.all([
+  const [myGroupList, myWeek, upcoming, [briefsPending], [myActions], myOpen, team, watched, logOptions, toApprove, vendorPending, myBids, docsToSign, handovers, recent] = await Promise.all([
     db
       .select({ id: schema.groups.id, name: schema.groups.name })
       .from(schema.groupMembers)
@@ -156,6 +158,7 @@ async function MyWork({ me }: { me: SessionUser }) {
     bidMix(me, yearAgo(today), me.id), // bids I own or am on the team of
     docApprovalsEnabled() ? listApprovalDocs(me, "waiting") : [],
     handoversToDecide(me),
+    recentClients(me),
   ]);
   const myOverdue = myOpen.filter((t) => t.overdue);
   const in7 = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400_000).toISOString().slice(0, 10);
@@ -169,6 +172,41 @@ async function MyWork({ me }: { me: SessionUser }) {
         <Tile label="My overdue tasks" value={myOverdue.length} href="/tasks?bucket=overdue" />
         <Tile label="Briefs to write" value={briefsPending.n} href="/meetings?status=ALL" />
       </div>
+      {recent.length > 0 && (
+        <section className="card mb-4 px-4 py-3">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <h3 className="font-semibold text-navy">Recent clients</h3>
+            <span className="text-xs text-slate-500">Opened lately, or with a task for you or set by you</span>
+          </div>
+          {/* One row; more scroll sideways instead of making the page longer. */}
+          <ul className="flex gap-2 overflow-x-auto pb-1">
+            {recent.map((r) => {
+              const viaTask = !!r.task && (!r.viewedAt || r.at.getTime() !== r.viewedAt.getTime()); // the task is the latest reason
+              const open = r.task && OPEN_STATUSES.includes(r.task.status as TaskStatus);
+              const late = open && !!r.task!.dueDate && r.task!.dueDate.slice(0, 10) < today;
+              return (
+                <li key={r.id} className="shrink-0">
+                  <Link href={`/clients/${r.id}${viaTask ? "?tab=tasks" : ""}`} className="block w-56 rounded-md border border-slate-200 bg-white px-3 py-2 text-sm hover:border-brand/40">
+                    <div className="truncate font-medium text-navy" title={r.name}>
+                      {r.name}
+                    </div>
+                    <div className="truncate text-xs text-slate-500" title={r.task ? r.task.title : undefined}>
+                      {viaTask && r.task ? (
+                        <>
+                          Task{r.task.mine ? "" : " you set"}: {r.task.title}
+                          {open && r.task.dueDate && <span className={late ? "font-semibold text-red-600" : ""}> · due {fmtPlainDate(r.task.dueDate)}</span>}
+                        </>
+                      ) : (
+                        <>Opened {ago(r.at)}</>
+                      )}
+                    </div>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {toApprove.length > 0 && (
         <section className="card mb-4 border-amber-200 bg-amber-50/50 px-4 py-3">
           <div className="mb-2 flex items-center justify-between gap-3">
@@ -704,4 +742,17 @@ async function OrgOverview({ me, bu }: { me: SessionUser; bu?: string }) {
       )}
     </>
   );
+}
+
+/** "5 min ago", "3 h ago", "yesterday", "4 days ago", else the date. */
+function ago(d: Date) {
+  const min = Math.round((Date.now() - d.getTime()) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `${h} h ago`;
+  const days = Math.round(h / 24);
+  if (days === 1) return "yesterday";
+  if (days < 7) return `${days} days ago`;
+  return fmtPlainDate(d.toISOString().slice(0, 10));
 }

@@ -304,3 +304,100 @@ export function ValueColumns({
     </div>
   );
 }
+
+/**
+ * A count matrix (people × stages) as a table whose cells are shaded by their count: one blue, lighter → darker,
+ * every count printed, so nothing depends on telling shades apart. The Total column carries a small bar.
+ * Rows scroll inside the card.
+ */
+export function HeatTable({
+  columns,
+  rows,
+  cellHref,
+  extra,
+  maxHeight = "22rem",
+}: {
+  columns: { key: string; label: string; title?: string }[];
+  rows: { key: string; label: string; href?: string; muted?: boolean; counts: Record<string, number> }[];
+  cellHref?: (rowKey: string, colKey: string) => string | undefined;
+  /** Columns after Total that aren't shaded, e.g. Overdue or Pipeline: a value and an optional tone. */
+  extra?: { label: string; value: (rowKey: string) => { text: string; tone?: string } | null }[];
+  maxHeight?: string;
+}) {
+  const totals = new Map(rows.map((r) => [r.key, columns.reduce((n, c) => n + (r.counts[c.key] ?? 0), 0)]));
+  const maxCell = Math.max(1, ...rows.flatMap((r) => columns.map((c) => r.counts[c.key] ?? 0)));
+  const maxTotal = Math.max(1, ...totals.values());
+  return (
+    <div className="overflow-auto" style={{ maxHeight }}>
+      <table className="w-full min-w-[36rem] border-separate border-spacing-[2px] text-sm">
+        <thead className="sticky top-0 z-[1] bg-white">
+          <tr className="text-left text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <th className="py-1.5 pr-2" />
+            {columns.map((c) => (
+              <th key={c.key} className="px-1 py-1.5 text-center" title={c.title ?? c.label}>
+                {c.label}
+              </th>
+            ))}
+            <th className="px-1 py-1.5 text-right">Total</th>
+            {extra?.map((e) => (
+              <th key={e.label} className="px-1 py-1.5 text-right">
+                {e.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const total = totals.get(r.key) ?? 0;
+            return (
+              <tr key={r.key} className="hover:bg-slate-50">
+                <td className={`max-w-[12rem] truncate py-1 pr-2 ${r.muted ? "text-slate-500" : "text-slate-700"}`} title={r.label}>
+                  {r.href ? (
+                    <Link href={r.href} className="hover:underline">
+                      {r.label}
+                    </Link>
+                  ) : (
+                    r.label
+                  )}
+                </td>
+                {columns.map((c) => {
+                  const n = r.counts[c.key] ?? 0;
+                  const href = n ? cellHref?.(r.key, c.key) : undefined;
+                  const style = n ? { background: `rgba(46, 117, 182, ${(0.1 + 0.45 * (n / maxCell)).toFixed(2)})` } : undefined;
+                  const label = `${r.label} · ${c.title ?? c.label}: ${n}`;
+                  return (
+                    <td key={c.key} className="h-7 w-16 rounded-[4px] text-center tabular-nums" style={style} title={label}>
+                      {!n ? (
+                        <span className="text-slate-300">·</span>
+                      ) : href ? (
+                        <Link href={href} className="block font-semibold text-navy hover:underline" aria-label={label}>
+                          {n}
+                        </Link>
+                      ) : (
+                        <span className="font-semibold text-navy">{n}</span>
+                      )}
+                    </td>
+                  );
+                })}
+                <td className="px-1 text-right">
+                  <span className="flex items-center justify-end gap-2">
+                    <span className="h-2 rounded-r-[4px]" style={{ width: `${(total / maxTotal) * 3}rem`, minWidth: total ? 3 : 0, background: SERIES }} aria-hidden />
+                    <span className="w-8 font-semibold tabular-nums text-navy">{total}</span>
+                  </span>
+                </td>
+                {extra?.map((e) => {
+                  const v = e.value(r.key);
+                  return (
+                    <td key={e.label} className={`px-1 text-right tabular-nums ${v ? (v.tone ?? "text-slate-700") : "text-slate-300"}`}>
+                      {v ? v.text : "·"}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}

@@ -40,6 +40,7 @@ export async function clientOverview(viewer: SessionUser) {
       industry: c.industry,
       territory: sql<string | null>`nullif(trim(${c.territory}), '')`,
       stage: c.bdStage,
+      ownerId: c.accountOwnerId,
       owner: schema.users.fullName,
       open: sql<number>`coalesce(${bidsByClient.open}, 0)`.mapWith(Number),
       openValue: sql<number>`coalesce(${bidsByClient.openValue}, 0)`.mapWith(Number),
@@ -78,4 +79,19 @@ export function groupClients(rows: OverviewClient[], keyOf: (r: OverviewClient) 
   const list = [...map.values()];
   const rank = (g: Group) => (g.key === "-" ? 1e9 : order ? (order.indexOf(g.key) + 1 || 1e8) : 0);
   return list.sort((a, b) => rank(a) - rank(b) || (order ? 0 : b.clients - a.clients || a.label.localeCompare(b.label)));
+}
+
+/**
+ * Vendor registrations at the current clients the viewer can see (same clients as the overview), with the
+ * person assigned, for the stage donut and the by-person table.
+ */
+export async function vendorRegOverview(viewer: SessionUser) {
+  const vr = schema.vendorRegistrations;
+  const c = schema.clients;
+  return db
+    .select({ id: vr.id, status: vr.status, dueDate: vr.dueDate, assigneeId: vr.assigneeId, assignee: schema.users.fullName })
+    .from(vr)
+    .innerJoin(c, eq(vr.clientId, c.id))
+    .leftJoin(schema.users, eq(vr.assigneeId, schema.users.id))
+    .where(and(ne(c.status, "INACTIVE"), clientVisibleTo(viewer)));
 }

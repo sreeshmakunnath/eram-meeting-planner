@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { AutoSubmitSelect } from "@/components/auto-submit-select";
-import { KpiTile } from "@/components/dashboard-charts";
+import { Donut, HeatTable, KpiTile } from "@/components/dashboard-charts";
 import { scopeToBu, selectableBus } from "@/lib/access";
 import { isSuperAdmin, type SessionUser } from "@/lib/auth";
 import { usdShort } from "@/lib/bids";
-import { clientOverview, groupClients, type Group } from "@/lib/client-overview";
+import { clientOverview, groupClients, vendorRegOverview, type Group } from "@/lib/client-overview";
+import { todayRiyadh } from "@/lib/meetings";
+import { stageOf, VENDOR_REG_LABEL, VENDOR_REG_STAGES, VENDOR_REG_STATUSES } from "@/lib/vendor-reg";
 import { INDUSTRIES } from "@/lib/industries";
 import { BD_STAGE_LABELS, BD_STAGES } from "@/lib/queries";
 
@@ -24,7 +26,7 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
   const scoped = scopeToBu(me, Number(bu));
   const viewer = scoped ?? me;
   const unit = scoped ? units.find((u) => u.id === scoped.buIds[0]) : undefined;
-  const rows = await clientOverview(viewer);
+  const [rows, regs] = await Promise.all([clientOverview(viewer), vendorRegOverview(viewer)]);
 
   // Client list links: current clients (active and pending), in the picked unit
   const list = (params: Record<string, string>) =>
@@ -38,6 +40,37 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
   const byPhase = groupClients(rows, (r) => r.stage, BD_STAGES).map((g) => ({ ...g, label: g.key === "-" ? "Not set" : BD_STAGE_LABELS[g.key] }));
   const clients = [...rows].sort((a, b) => b.openValue - a.openValue || b.open - a.open || b.wonValue - a.wonValue || a.name.localeCompare(b.name));
   const showUnits = !scoped && byUnit.length > 1;
+
+  // Vendor registrations: by stage, and per person assigned
+  const today = todayRiyadh();
+  const regHref = (params: Record<string, string>) => `/reports/vendor-registrations?${new URLSearchParams({ ...params, ...(scoped ? { bu: String(scoped.buIds[0]) } : {}) })}`;
+  const isLate = (r: (typeof regs)[number]) => !!r.dueDate && r.status !== "COMPLETED" && r.dueDate < today;
+  const ongoing = regs.filter((r) => r.status !== "COMPLETED" && r.status !== "NOT_STARTED").length;
+  const lateRegs = regs.filter(isLate).length;
+  const unassigned = regs.filter((r) => !r.assigneeId && r.status !== "COMPLETED").length;
+  const people = new Map<string, { key: string; label: string; href?: string; muted?: boolean; counts: Record<string, number>; late: number }>();
+  for (const r of regs) {
+    const key = r.assigneeId ? String(r.assigneeId) : "-";
+    const p = people.get(key) ?? { key, label: r.assignee ?? "Unassigned", href: r.assigneeId ? `/people/${r.assigneeId}` : undefined, muted: !r.assigneeId, counts: {}, late: 0 };
+    const st = stageOf(r.status);
+    p.counts[st] = (p.counts[st] ?? 0) + 1;
+    if (isLate(r)) p.late++;
+    people.set(key, p);
+  }
+  const regPeople = [...people.values()].sort((a, b) => Number(a.key === "-") - Number(b.key === "-") || b.late - a.late || Object.values(b.counts).reduce((x, y) => x + y, 0) - Object.values(a.counts).reduce((x, y) => x + y, 0) || a.label.localeCompare(b.label));
+
+  // Clients per account owner, by BD phase
+  const owners = new Map<string, { key: string; label: string; muted?: boolean; counts: Record<string, number>; open: number; openValue: number }>();
+  for (const r of rows) {
+    const key = r.ownerId ? String(r.ownerId) : "-";
+    const o = owners.get(key) ?? { key, label: r.owner ?? "No account owner", muted: !r.ownerId, counts: {}, open: 0, openValue: 0 };
+    const st = r.stage ?? "-";
+    o.counts[st] = (o.counts[st] ?? 0) + 1;
+    o.open += r.open;
+    o.openValue += r.openValue;
+    owners.set(key, o);
+  }
+  const ownerRows = [...owners.values()].sort((a, b) => Number(a.key === "-") - Number(b.key === "-") || Object.values(b.counts).reduce((x, y) => x + y, 0) - Object.values(a.counts).reduce((x, y) => x + y, 0) || a.label.localeCompare(b.label));
 
   return (
     <>
@@ -137,6 +170,86 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
         <Breakdown title="By sector" groups={bySector} href={(g) => list({ industry: g.key })} />
         <Breakdown title="By territory" groups={byTerritory} href={(g) => list({ territory: g.key })} />
       </div>
+
+      <div className="mb-4 grid gap-4 lg:grid-cols-12">
+        <section className="card p-4 lg:col-span-5 xl:col-span-4">
+          <div className="mb-3 flex items-baseline justify-between">
+            <h3 className="font-semibold text-navy">Vendor registrations by stage</h3>
+            <Link href={regHref({})} className="link text-sm">
+              Report →
+            </Link>
+          </div>
+          {regs.length === 0 ? (
+            <p className="text-sm text-slate-500">No vendor registrations yet.</p>
+          ) : (
+            <>
+              <Donut
+                total={regs.length}
+                centerLabel="registrations"
+                items={VENDOR_REG_STAGES.map((g) => ({ key: g.key, label: g.label, color: g.color, n: regs.filter((r) => stageOf(r.status) === g.key).length, href: regHref({ stage: g.key }) }))}
+              />
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
+                <Link href={regHref({ status: "OPEN" })} className="rounded-md bg-slate-50 px-2 py-1.5 hover:bg-slate-100">
+                  <div className="text-lg font-semibold text-navy">{ongoing}</div>under way
+                </Link>
+                <Link href={regHref({ status: "OPEN" })} className="rounded-md bg-slate-50 px-2 py-1.5 hover:bg-slate-100">
+                  <div className={`text-lg font-semibold ${lateRegs ? "text-red-600" : "text-navy"}`}>{lateRegs}</div>past due date
+                </Link>
+                <div className="rounded-md bg-slate-50 px-2 py-1.5">
+                  <div className={`text-lg font-semibold ${unassigned ? "text-amber-700" : "text-navy"}`}>{unassigned}</div>open, unassigned
+                </div>
+              </div>
+              <ul className="mt-3 flex flex-wrap gap-1.5 text-xs">
+                {VENDOR_REG_STATUSES.map((st) => {
+                  const n = regs.filter((r) => r.status === st).length;
+                  return n ? (
+                    <li key={st}>
+                      <Link href={regHref({ status: st })} className="inline-block rounded-full border border-slate-200 px-2 py-0.5 text-slate-600 hover:border-brand/40">
+                        {VENDOR_REG_LABEL[st]} <b className="text-navy">{n}</b>
+                      </Link>
+                    </li>
+                  ) : null;
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+        <section className="card p-4 lg:col-span-7 xl:col-span-8">
+          <div className="mb-2 flex items-baseline justify-between">
+            <h3 className="font-semibold text-navy">Vendor registrations by person</h3>
+            <span className="text-xs text-slate-500">Assigned registrations per stage · darker = more</span>
+          </div>
+          {regPeople.length === 0 ? (
+            <p className="text-sm text-slate-500">No vendor registrations yet.</p>
+          ) : (
+            <HeatTable
+              columns={VENDOR_REG_STAGES.map((g) => ({ key: g.key, label: g.label }))}
+              rows={regPeople}
+              extra={[{ label: "Past due", value: (k) => { const n = people.get(k)?.late ?? 0; return n ? { text: String(n), tone: "font-semibold text-red-600" } : null; } }]}
+            />
+          )}
+        </section>
+      </div>
+
+      <section className="card mb-4 p-4">
+        <div className="mb-2 flex items-baseline justify-between">
+          <h3 className="font-semibold text-navy">Clients by account owner and phase</h3>
+          <span className="text-xs text-slate-500">Click a number for the clients · darker = more</span>
+        </div>
+        {ownerRows.length === 0 ? (
+          <p className="text-sm text-slate-500">No clients yet.</p>
+        ) : (
+          <HeatTable
+            columns={[...BD_STAGES.map((st) => ({ key: st, label: PHASE_SHORT[st], title: BD_STAGE_LABELS[st] })), { key: "-", label: "No phase" }]}
+            rows={ownerRows}
+            cellHref={(owner, stage) => (owner === "-" ? undefined : list({ owner, stage }))}
+            extra={[
+              { label: "Open bids", value: (k) => { const n = owners.get(k)?.open ?? 0; return n ? { text: String(n) } : null; } },
+              { label: "Pipeline", value: (k) => { const v = owners.get(k)?.openValue ?? 0; return v ? { text: usdShort(v) } : null; } },
+            ]}
+          />
+        )}
+      </section>
 
       <section className="card overflow-x-auto p-4">
         <div className="mb-2 flex items-baseline justify-between">

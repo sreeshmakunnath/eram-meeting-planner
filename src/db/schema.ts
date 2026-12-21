@@ -272,6 +272,21 @@ export const clientImportChanges = pgTable(
 );
 
 /** People a contact is shared with individually ("Selected people"); `shared` = everyone who can see the client. */
+/** The last time each person opened each client's page: one row per person and client, for "Recent clients". */
+export const clientViews = pgTable(
+  "client_views",
+  {
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: integer("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    viewedAt: timestamp("viewed_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.clientId] }), index("client_views_user_idx").on(t.userId, t.viewedAt)],
+);
+
 export const contactShares = pgTable(
   "contact_shares",
   {

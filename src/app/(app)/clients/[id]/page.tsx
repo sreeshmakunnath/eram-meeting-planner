@@ -106,6 +106,11 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
       })
     : undefined;
   if (!client || !(await canSeeClient(me, id))) notFound();
+  // Remember the visit for "Recent clients" on the dashboard (one row per person and client)
+  await db
+    .insert(schema.clientViews)
+    .values({ userId: me.id, clientId: id })
+    .onConflictDoUpdate({ target: [schema.clientViews.userId, schema.clientViews.clientId], set: { viewedAt: new Date() } });
   // Bulk uploads that added or changed this client
   const uploads = await db.execute<{ id: number; kind: string; file_name: string; created_at: string; by: string | null; added: boolean; fields: string[] | null }>(sql`
     select i.id, i.kind, i.file_name, i.created_at, u.full_name as by, (i.id = ${client.importId ?? 0}) as added,
