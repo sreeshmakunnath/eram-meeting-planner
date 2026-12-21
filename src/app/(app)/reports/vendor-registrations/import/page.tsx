@@ -39,7 +39,7 @@ export default async function VendorImportPage() {
             email.
           </p>
           <p>
-            <b>Moving from another system?</b> Status detail, Follow-up comments, Remarks and Response / source are added to the registration&apos;s notes as labelled lines, and
+            <b>Moving from another system?</b> Registration status is kept in its own field next to Status. Follow-up comments, Remarks and Response / source are added to the registration&apos;s notes as labelled lines, and
             Last updated / Completed on keep the old system&apos;s dates. Placeholders such as N/A or None are treated as empty. Upload the clients first (client upload), then this
             sheet.
           </p>

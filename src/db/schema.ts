@@ -860,6 +860,8 @@ export const vendorRegistrations = pgTable(
     portalPasswordEnc: text("portal_password_enc"),
     /** Vendor / supplier number the client gives once registered. */
     vendorCode: varchar("vendor_code", { length: 100 }),
+    /** Where it stands in words, as the old system kept it, e.g. "Mailed to procurement"; the status above drives the steps. */
+    registrationStatus: varchar("registration_status", { length: 1000 }),
     notes: text("notes"),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),

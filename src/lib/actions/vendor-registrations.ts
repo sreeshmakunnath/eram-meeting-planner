@@ -99,6 +99,7 @@ export async function updateVendorRegistration(clientId: number, regId: number, 
       portalUrl,
       portalUsername: str(fd, "portalUsername"),
       vendorCode: str(fd, "vendorCode"),
+      registrationStatus: str(fd, "registrationStatus"),
       notes: str(fd, "notes"),
       completedAt: status === "COMPLETED" ? (reg!.completedAt ?? new Date()) : null,
     };
@@ -114,7 +115,7 @@ export async function updateVendorRegistration(clientId: number, regId: number, 
     }
 
     await db.update(schema.vendorRegistrations).set(data).where(eq(schema.vendorRegistrations.id, regId));
-    const changed = (["status", "portalUrl", "portalUsername", "vendorCode", "notes", "title", "assigneeId", "dueDate"] as const).filter(
+    const changed = (["status", "registrationStatus", "portalUrl", "portalUsername", "vendorCode", "notes", "title", "assigneeId", "dueDate"] as const).filter(
       (k) => k in data && (data[k] ?? null) !== (reg![k] ?? null),
     );
     if (clearPassword || password) changed.push("password" as never);

@@ -192,10 +192,10 @@ export async function runVendorImport(admin: SessionUser, file: File | null, che
     }
     if (values.portalUsername) data.portalUsername = values.portalUsername;
     if (values.vendorCode) data.vendorCode = values.vendorCode;
+    if (values.statusDetail) data.registrationStatus = values.statusDetail;
     noteLines.unshift(
       ...[
         values.notes,
-        values.statusDetail && `Status detail: ${values.statusDetail}`,
         values.followUp && `Follow-up: ${values.followUp}`,
         values.remarks && `Remarks: ${values.remarks}`,
         values.response && `Response: ${values.response}`,

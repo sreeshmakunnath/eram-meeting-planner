@@ -68,6 +68,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
       client: schema.clients.name,
       title: vr.title,
       status: vr.status,
+      registrationStatus: vr.registrationStatus,
       dueDate: vr.dueDate,
       updatedAt: vr.updatedAt,
       vendorCode: vr.vendorCode,
@@ -282,6 +283,7 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
                   <td>{r.title}</td>
                   <td>
                     <Badge tone={VENDOR_REG_TONE[r.status]}>{VENDOR_REG_LABEL[r.status]}</Badge>
+                    {r.registrationStatus && <div className="mt-1 max-w-xs text-xs text-slate-600">{r.registrationStatus}</div>}
                   </td>
                   <td>{r.assignee ?? <span className="text-slate-400">Unassigned</span>}</td>
                   <td className={`whitespace-nowrap ${overdue(r) ? "font-medium text-red-600" : ""}`}>{r.dueDate ? day(r.dueDate) : "—"}</td>

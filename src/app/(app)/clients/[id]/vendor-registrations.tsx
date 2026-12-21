@@ -24,6 +24,7 @@ export type VendorReg = {
   portalUsername: string | null;
   hasPassword: boolean;
   vendorCode: string | null;
+  registrationStatus: string | null;
   notes: string | null;
   completedAt: string | null;
   updatedAt: string;
@@ -100,6 +101,7 @@ function RegistrationCard({ clientId, reg, manage, people }: { clientId: number;
             {" · updated "}
             {day(reg.updatedAt)}
           </div>
+          {reg.registrationStatus && <div className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{reg.registrationStatus}</div>}
           <Steps status={reg.status} />
         </div>
         {reg.canWork && (
@@ -123,6 +125,9 @@ function RegistrationCard({ clientId, reg, manage, people }: { clientId: number;
                     </option>
                   ))}
                 </select>
+              </Field>
+              <Field label="Registration status" hint={'Where it stands in words, e.g. "Mailed to procurement"'}>
+                <input name="registrationStatus" className="input" defaultValue={reg.registrationStatus ?? ""} maxLength={1000} />
               </Field>
               {manage && (
                 <>

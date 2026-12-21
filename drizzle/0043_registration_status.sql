@@ -1,0 +1,1 @@
+ALTER TABLE "vendor_registrations" ADD COLUMN "registration_status" varchar(1000);

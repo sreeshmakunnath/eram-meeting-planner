@@ -302,6 +302,13 @@
       "when": 1797842444264,
       "tag": "0042_upload_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797850712401,
+      "tag": "0043_registration_status",
+      "breakpoints": true
     }
   ]
 }

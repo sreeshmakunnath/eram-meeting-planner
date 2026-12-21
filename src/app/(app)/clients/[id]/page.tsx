@@ -77,6 +77,7 @@ async function loadVendorRegs(clientId: number, meId: number, manage: boolean): 
     portalUsername: r.portalUsername,
     hasPassword: !!r.portalPasswordEnc,
     vendorCode: r.vendorCode,
+    registrationStatus: r.registrationStatus,
     notes: r.notes,
     completedAt: r.completedAt?.toISOString() ?? null,
     updatedAt: r.updatedAt.toISOString(),
