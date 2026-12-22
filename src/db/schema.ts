@@ -1589,3 +1589,98 @@ export const approvalSteps = pgTable(
   },
   (t) => [uniqueIndex("approval_steps_order_uq").on(t.documentId, t.stepOrder), index("approval_steps_approver_idx").on(t.approverId, t.status)],
 );
+
+// ---------- Targets & revenue ----------
+// The Super Admin sets each year's revenue targets per group of business units (e.g. "Africa") and splits the
+// group's target between its units by share. A unit's monthly target is its annual target ÷ 12 (worked out, never
+// stored). Unit Admins enter one revenue figure per month and upload their revenue sheets and reports. All USD.
+
+/** A year's target for a group of business units. A unit with its own target is a group of one. */
+export const targetGroups = pgTable(
+  "target_groups",
+  {
+    id: serial("id").primaryKey(),
+    year: integer("year").notNull(),
+    name: varchar("name", { length: 100 }).notNull(),
+    targetUsd: usdAmount("target_usd").notNull(),
+    notes: text("notes"),
+    createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
+    updatedById: integer("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("target_groups_year_name_uq").on(t.year, t.name), check("target_groups_target_ok", sql`${t.targetUsd} >= 0`)],
+);
+
+/** A unit's share of its group's target. The year is copied from the group, so a unit can be in only one group a year. */
+export const targetGroupUnits = pgTable(
+  "target_group_units",
+  {
+    groupId: integer("group_id")
+      .notNull()
+      .references(() => targetGroups.id, { onDelete: "cascade" }),
+    businessUnitId: integer("business_unit_id")
+      .notNull()
+      .references(() => businessUnits.id),
+    year: integer("year").notNull(),
+    sharePct: numeric("share_pct", { precision: 5, scale: 2, mode: "number" }).notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.groupId, t.businessUnitId] }),
+    uniqueIndex("target_group_units_year_bu_uq").on(t.year, t.businessUnitId),
+    check("target_group_units_share_ok", sql`${t.sharePct} > 0 and ${t.sharePct} <= 100`),
+  ],
+);
+
+/** A unit's revenue for one month (USD), entered by its Admins. */
+export const unitRevenue = pgTable(
+  "unit_revenue",
+  {
+    id: serial("id").primaryKey(),
+    businessUnitId: integer("business_unit_id")
+      .notNull()
+      .references(() => businessUnits.id),
+    year: integer("year").notNull(),
+    month: integer("month").notNull(),
+    revenueUsd: usdAmount("revenue_usd").notNull(),
+    note: varchar("note", { length: 500 }),
+    enteredById: integer("entered_by_id").references(() => users.id, { onDelete: "set null" }),
+    updatedById: integer("updated_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("unit_revenue_bu_month_uq").on(t.businessUnitId, t.year, t.month),
+    check("unit_revenue_month_ok", sql`${t.month} between 1 and 12`),
+    check("unit_revenue_amount_ok", sql`${t.revenueUsd} >= 0`),
+  ],
+);
+
+export const unitDocKindEnum = pgEnum("unit_doc_kind", ["REVENUE_SHEET", "MONTHLY_REPORT", "OTHER"]);
+
+/** Revenue sheets, monthly reports and other documents a unit uploads (filed under bu/<code>/revenue/<year>/…). */
+export const unitDocuments = pgTable(
+  "unit_documents",
+  {
+    id: serial("id").primaryKey(),
+    businessUnitId: integer("business_unit_id")
+      .notNull()
+      .references(() => businessUnits.id),
+    year: integer("year").notNull(),
+    /** 1–12; empty for a document that isn't about one month. */
+    month: integer("month"),
+    kind: unitDocKindEnum("kind").notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    storageKey: varchar("storage_key", { length: 500 }).notNull().unique(),
+    fileName: varchar("file_name", { length: 255 }).notNull(),
+    mimeType: varchar("mime_type", { length: 100 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: varchar("sha256", { length: 64 }).notNull(),
+    uploadedById: integer("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("unit_documents_bu_year_idx").on(t.businessUnitId, t.year, t.month),
+    check("unit_documents_month_ok", sql`${t.month} is null or ${t.month} between 1 and 12`),
+  ],
+);

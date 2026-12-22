@@ -337,6 +337,13 @@
       "when": 1797927500781,
       "tag": "0047_storage_folders",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797941317347,
+      "tag": "0048_targets_revenue",
+      "breakpoints": true
     }
   ]
 }

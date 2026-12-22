@@ -115,6 +115,20 @@ export function Sidebar({
         { href: "/people", label: "People" },
       ],
     },
+    // Targets are set by the Super Admin; unit Admins enter their unit's monthly revenue and documents.
+    ...(notUser
+      ? [
+          {
+            key: "targets",
+            title: "Targets & revenue",
+            items: [
+              ...(role === "SUPER_ADMIN" ? [{ href: "/targets", label: "Targets" }] : []),
+              { href: "/revenue", label: "Revenue" },
+              ...(role === "SUPER_ADMIN" ? [{ href: "/targets/analysis", label: "Revenue analysis" }] : []),
+            ],
+          },
+        ]
+      : []),
     ...(notUser
       ? [
           {
