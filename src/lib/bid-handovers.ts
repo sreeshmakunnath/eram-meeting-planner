@@ -159,7 +159,7 @@ export async function creditReport(me: SessionUser) {
       won: sql<number>`count(*) filter (where ${accepted} and ${b.stage} = 'WON')::int`,
       lost: sql<number>`count(*) filter (where ${accepted} and ${b.stage} in ('LOST','CANCELLED','DECLINED'))::int`,
       wonValue: sql<number>`coalesce(sum(${b.bidValue}) filter (where ${accepted} and ${b.stage} = 'WON'), 0)::float`,
-      openValue: sql<number>`coalesce(sum(${b.bidValue}) filter (where ${accepted} and ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION')), 0)::float`,
+      openValue: sql<number>`coalesce(sum(${b.bidValue}) filter (where ${accepted} and ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION','ON_HOLD')), 0)::float`,
     })
     .from(b)
     .innerJoin(schema.users, eq(schema.users.id, b.originatedById))

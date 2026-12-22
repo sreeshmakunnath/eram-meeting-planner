@@ -15,7 +15,7 @@ import { BD_STAGE_LABELS, BD_STAGES } from "@/lib/queries";
 /** Short phase names for table headers. */
 const PHASE_SHORT: Record<string, string> = {
   NOT_STARTED: "Not started",
-  INTRODUCTION: "Ph 1 Intro",
+  INTRODUCTION: "Ph 1 Intro & PQ",
   QUALIFIED: "Ph 2 Qualified",
   TENDERING: "Ph 3 Tendering",
   AWARDED: "Ph 4 Awarded",

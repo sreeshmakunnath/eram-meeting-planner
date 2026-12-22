@@ -207,7 +207,7 @@ export async function importClients(_: ClientImportResult | undefined, fd: FormD
     if (values.bdStage && !f.bdStage) {
       const s = parseBdStage(values.bdStage);
       if (s) f.bdStage = s;
-      else problems.push(`BD stage "${values.bdStage}" isn't Not started, Phase 1 – Introduction, Phase 2 – Qualified pipeline, Phase 3 – Tendering / RFQ, Phase 4 – Awarded or Lost / On hold`);
+      else problems.push(`BD stage "${values.bdStage}" isn't Not started, Phase 1 – Intro & PreQualification, Phase 2 – Qualified pipeline, Phase 3 – Tendering / RFQ, Phase 4 – Awarded or Lost / On hold`);
     }
     if (values.status && !f.status) {
       const s = parseStatus(values.status);

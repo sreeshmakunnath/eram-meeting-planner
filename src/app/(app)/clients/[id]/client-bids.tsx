@@ -31,7 +31,7 @@ export async function loadClientBids(me: SessionUser, clientId: number) {
     .innerJoin(main, eq(b.clientId, main.id))
     .innerJoin(schema.businessUnits, eq(b.businessUnitId, schema.businessUnits.id))
     .where(and(or(eq(b.clientId, clientId), eq(b.endClientId, clientId)), bidVisibleTo(me)))
-    .orderBy(sql`case when ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION') then 0 else 1 end`, asc(b.closingDate));
+    .orderBy(sql`case when ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION','ON_HOLD') then 0 else 1 end`, asc(b.closingDate));
 }
 export type ClientBid = Awaited<ReturnType<typeof loadClientBids>>[number];
 

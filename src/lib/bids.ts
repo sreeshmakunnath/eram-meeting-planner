@@ -1,7 +1,7 @@
 // Bids (tenders / enquiries): stages, probability bands and the dropdown lists. Shared by server and client code.
 
-/** Stages in the order the work goes. The last four close the bid. */
-export const BID_STAGES = ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "WON", "LOST", "CANCELLED", "DECLINED"] as const;
+/** Stages in the order the work goes. The last four close the bid; On hold is paused but still open. */
+export const BID_STAGES = ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "ON_HOLD", "WON", "LOST", "CANCELLED", "DECLINED"] as const;
 export type BidStage = (typeof BID_STAGES)[number];
 
 export const BID_STAGE_LABEL: Record<BidStage, string> = {
@@ -10,6 +10,7 @@ export const BID_STAGE_LABEL: Record<BidStage, string> = {
   SUBMITTED: "Submitted",
   UNDER_EVALUATION: "Under evaluation",
   NEGOTIATION: "Negotiation",
+  ON_HOLD: "On hold",
   WON: "Won",
   LOST: "Lost",
   CANCELLED: "Cancelled by client",
@@ -22,13 +23,17 @@ export const BID_STAGE_TONE: Record<BidStage, "gray" | "blue" | "navy" | "amber"
   SUBMITTED: "navy",
   UNDER_EVALUATION: "navy",
   NEGOTIATION: "amber",
+  ON_HOLD: "amber",
   WON: "green",
   LOST: "red",
   CANCELLED: "gray",
   DECLINED: "gray",
 };
 
-export const OPEN_BID_STAGES: BidStage[] = ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION"];
+/** Not decided yet: On hold counts as open (stays with its owner, in the pipeline and in open-bid counts). */
+export const OPEN_BID_STAGES: BidStage[] = ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "ON_HOLD"];
+/** Open stages that are being worked on (not On hold). */
+export const ACTIVE_BID_STAGES: BidStage[] = ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION"];
 export const isOpenStage = (s: BidStage) => OPEN_BID_STAGES.includes(s);
 /** Closing as Lost, Cancelled or Declined needs a reason. */
 export const NEEDS_REASON: BidStage[] = ["LOST", "CANCELLED", "DECLINED"];
@@ -113,6 +118,7 @@ export const BID_STAGE_GROUPS = [
     color: "#1c5cab",
     stages: ["SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION"] as BidStage[],
   },
+  { key: "ON_HOLD", label: "On hold", color: "#e0a32e", stages: ["ON_HOLD"] as BidStage[] },
   { key: "WON", label: "Won", color: "#0ca30c", stages: ["WON"] as BidStage[] },
   {
     key: "LOST",

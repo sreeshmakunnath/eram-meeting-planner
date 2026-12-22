@@ -1,0 +1,1 @@
+ALTER TYPE "public"."bid_stage" ADD VALUE 'ON_HOLD' BEFORE 'WON';

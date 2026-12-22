@@ -230,7 +230,7 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
                       </span>
                     </div>
                     <div className="h-3 rounded-r-[4px] bg-slate-100">
-                      <div className="h-full rounded-r-[4px]" style={{ width: `${(x.value / maxStage) * 100}%`, minWidth: x.value ? 3 : 0, background: STAGE_RAMP[i] }} />
+                      <div className="h-full rounded-r-[4px]" style={{ width: `${(x.value / maxStage) * 100}%`, minWidth: x.value ? 3 : 0, background: x.stage === "ON_HOLD" ? "#e0a32e" : STAGE_RAMP[i] }} />
                     </div>
                   </Link>
                 </li>
@@ -324,7 +324,7 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
               total={t.bids}
               centerLabel="bids"
               items={[
-                { key: "open", label: "Still open", n: s.inPeriod.filter((r) => ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION"].includes(r.stage)).length, color: "#2a78d6", href: listHref({ stage: "OPEN" }) },
+                { key: "open", label: "Still open", n: s.inPeriod.filter((r) => ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "ON_HOLD"].includes(r.stage)).length, color: "#2a78d6", href: listHref({ stage: "OPEN" }) },
                 { key: "won", label: "Won", n: t.won, color: "#0ca30c", href: listHref({ stage: "WON" }) },
                 { key: "lost", label: "Lost", n: t.lost, color: "#d03b3b", href: listHref({ stage: "LOST" }) },
                 {

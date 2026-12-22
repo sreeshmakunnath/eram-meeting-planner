@@ -114,7 +114,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
       .leftJoin(owner, eq(b.ownerId, owner.id))
       .leftJoin(schema.clientProjects, eq(b.projectId, schema.clientProjects.id))
       .where(and(...where))
-      .orderBy(sql`case when ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION') then 0 else 1 end`, asc(b.closingDate)),
+      .orderBy(sql`case when ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION','ON_HOLD') then 0 else 1 end`, asc(b.closingDate)),
     db.selectDistinct({ id: owner.id, fullName: owner.fullName }).from(b).innerJoin(owner, eq(b.ownerId, owner.id)).where(visible).orderBy(asc(owner.fullName)),
     db
       .selectDistinct({ id: schema.clients.id, name: schema.clients.name })
@@ -133,7 +133,10 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
   const today = todayRiyadh();
   // A stage, OPEN / CLOSED / ALL, or one of the dashboards' stage groups (e.g. PREPARING)
   const group = BID_STAGE_GROUPS.find((g) => g.key === sp.stage && g.stages.length > 1);
-  const stageFilter = sp.stage === "OPEN" || sp.stage === "CLOSED" || sp.stage === "ALL" || group || BID_STAGES.includes(sp.stage as BidStage) ? sp.stage! : "OPEN";
+  // …or several stages at once: stage=ENQUIRY,PRE_BID (kept in the list's order)
+  const picked = BID_STAGES.filter((st) => (sp.stage ?? "").split(",").includes(st));
+  const stageFilter =
+    sp.stage === "OPEN" || sp.stage === "CLOSED" || sp.stage === "ALL" || group ? sp.stage! : picked.length ? picked.join(",") : "OPEN";
   const shown = rows.filter((r) =>
     stageFilter === "ALL"
       ? true
@@ -143,8 +146,13 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
           ? !isOpenStage(r.stage)
           : group
             ? group.stages.includes(r.stage)
-            : r.stage === stageFilter,
+            : picked.includes(r.stage),
   );
+  /** A stage chip adds or removes that stage; the group chips replace the choice. */
+  const toggled = (st: BidStage) => {
+    const next = picked.includes(st) ? picked.filter((x) => x !== st) : BID_STAGES.filter((x) => x === st || picked.includes(x));
+    return next.length ? next.join(",") : "OPEN";
+  };
   const clientName = clientId ? (rows.find((r) => r.clientId === clientId)?.client ?? null) : null;
   const projectName = projectId ? (rows.find((r) => r.projectId === projectId)?.project ?? null) : null;
   const open = rows.filter((r) => isOpenStage(r.stage));
@@ -271,16 +279,23 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         </p>
       )}
       <div className="mb-3 flex flex-wrap gap-1.5 text-sm">
-        {["OPEN", ...OPEN_BID_STAGES, "WON", "LOST", "CANCELLED", "DECLINED", "CLOSED", "ALL"].map((s) => (
-          <Link
-            key={s}
-            href={href(s)}
-            className={`rounded-full border px-3 py-1 ${stageFilter === s ? "border-brand bg-brand-50 font-semibold text-navy" : "border-slate-200 bg-white text-slate-600 hover:border-brand/40"}`}
-          >
-            {s === "OPEN" ? "All open" : s === "CLOSED" ? "All closed" : s === "ALL" ? "Everything" : BID_STAGE_LABEL[s as BidStage]}
-            <span className="ml-1.5 tabular-nums text-slate-400">{count(s)}</span>
-          </Link>
-        ))}
+        {["OPEN", ...OPEN_BID_STAGES, "WON", "LOST", "CANCELLED", "DECLINED", "CLOSED", "ALL"].map((s) => {
+          const single = BID_STAGES.includes(s as BidStage);
+          const on = single ? picked.includes(s as BidStage) : stageFilter === s;
+          return (
+            <Link
+              key={s}
+              href={href(single ? toggled(s as BidStage) : s)}
+              title={single ? (on ? "Click to remove this stage" : "Click to add this stage; pick several to combine them") : undefined}
+              className={`rounded-full border px-3 py-1 ${on ? "border-brand bg-brand-50 font-semibold text-navy" : "border-slate-200 bg-white text-slate-600 hover:border-brand/40"}`}
+            >
+              {single && on && <span aria-hidden>✓ </span>}
+              {s === "OPEN" ? "All open" : s === "CLOSED" ? "All closed" : s === "ALL" ? "Everything" : BID_STAGE_LABEL[s as BidStage]}
+              <span className="ml-1.5 tabular-nums text-slate-400">{count(s)}</span>
+            </Link>
+          );
+        })}
+        <span className="self-center text-xs text-slate-400">Pick several stages to see them together</span>
       </div>
 
       <FilterBar

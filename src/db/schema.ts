@@ -925,7 +925,7 @@ export const clientProjects = pgTable(
 );
 
 // ---------- Bids (tenders and enquiries) ----------
-export const bidStageEnum = pgEnum("bid_stage", ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "WON", "LOST", "CANCELLED", "DECLINED"]);
+export const bidStageEnum = pgEnum("bid_stage", ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "ON_HOLD", "WON", "LOST", "CANCELLED", "DECLINED"]);
 export const probabilityBandEnum = pgEnum("probability_band", ["P0_20", "P21_50", "P51_80", "P81_90", "P100"]);
 export const bidTypeEnum = pgEnum("bid_type", ["BID", "RFQ", "RFP"]);
 export const tenderCategoryEnum = pgEnum("tender_category", ["GOVERNMENT", "SEMI_GOVERNMENT", "PRIVATE"]);

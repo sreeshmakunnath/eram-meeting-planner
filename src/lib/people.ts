@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql, type
 import { db, schema } from "@/db";
 import { bidVisibleTo, clientVisibleTo, teamOf, userInMyBus } from "./access";
 import { isAdmin, isSuperAdmin, type SessionUser } from "./auth";
-import { OPEN_BID_STAGES } from "./bids";
+import { ACTIVE_BID_STAGES, OPEN_BID_STAGES } from "./bids";
 import { listLogs, logVisibleTo } from "./daily-log";
 import { involves, riyadh, todayRiyadh, visibleTo } from "./meetings";
 import { OPEN_STATUSES, taskVisibleTo } from "./tasks";
@@ -162,7 +162,7 @@ export async function peopleReport(me: SessionUser, f: { q?: string; bu?: string
         coalesce(sum(${schema.bids.bidValue}) filter (where ${inArray(schema.bids.stage, OPEN_BID_STAGES)}), 0)::float as open_value,
         count(*) filter (where ${schema.bids.stage} = 'WON' and ${schema.bids.closedAt} >= ${from} and ${schema.bids.closedAt} < ${to})::int as won,
         coalesce(sum(${schema.bids.bidValue}) filter (where ${schema.bids.stage} = 'WON' and ${schema.bids.closedAt} >= ${from} and ${schema.bids.closedAt} < ${to}), 0)::float as won_value,
-        count(*) filter (where ${inArray(schema.bids.stage, OPEN_BID_STAGES)} and ${schema.bids.updatedAt} < now() - interval '${sql.raw(String(STALE_BID_DAYS))} days')::int as stale
+        count(*) filter (where ${inArray(schema.bids.stage, ACTIVE_BID_STAGES)} and ${schema.bids.updatedAt} < now() - interval '${sql.raw(String(STALE_BID_DAYS))} days')::int as stale
       from ${schema.bids} where ${schema.bids.ownerId} in (${ids}) and ${bidVisibleTo(me) ?? sql`true`} group by 1`),
     db.execute(sql`select p.user_id, count(distinct ${schema.meetings.id})::int as n,
         count(distinct ${schema.meetings.id}) filter (where ${schema.meetings.status} = 'COMPLETED')::int as held
@@ -296,7 +296,7 @@ export function personClients(me: SessionUser, userId: number) {
       country: c.country,
       unit: schema.businessUnits.name,
       owned: sql<boolean>`${c.accountOwnerId} = ${userId}`,
-      openBids: sql<number>`(select count(*) from bids b where b.client_id = ${c.id} and b.stage in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION'))`.mapWith(Number),
+      openBids: sql<number>`(select count(*) from bids b where b.client_id = ${c.id} and b.stage in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION','ON_HOLD'))`.mapWith(Number),
       lastMeeting: sql<string | null>`(select max(m.start_at) from meetings m where m.client_id = ${c.id} and m.status = 'COMPLETED')`,
       createdAt: c.createdAt,
     })
