@@ -584,7 +584,7 @@ async function ReviewStep({ app, payload, unit, editable }: { app: App; payload:
           </div>
         </div>
       )}
-      <PublicForm action={submitVendorApplication} turnstileSiteKey={turnstileSiteKey()} className="mt-6">
+      <PublicForm action={submitVendorApplication} turnstileSiteKey={turnstileSiteKey()} turnstileAction="vendor_submit" className="mt-6">
         {!fixing && (
           <fieldset className="space-y-3 rounded-xl border border-brand/20 bg-brand-50/50 p-5">
             <legend className="flex items-center gap-2 px-1 font-semibold text-navy">

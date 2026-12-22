@@ -80,8 +80,11 @@ export const vendorHelpEmail = () => process.env.VENDOR_HELP_EMAIL?.trim() || nu
  * skipped in development and fails in production, so the public form is never left unprotected by mistake.
  * Failures are logged with Cloudflare's error codes and hostname (in the server logs), to tell a wrong key or an
  * unlisted domain from a person who submitted too early.
+ *
+ * Also checked: the token was made for this form (`action`), and, when TURNSTILE_HOSTNAMES is set (comma-separated,
+ * e.g. "planner.eramworkforce.com,eram-meeting-planner.vercel.app"), on one of those sites.
  */
-export async function turnstileProblem(token: string | null, ip: string | null): Promise<string | null> {
+export async function turnstileProblem(token: string | null, ip: string | null, action: string): Promise<string | null> {
   const secret = process.env.TURNSTILE_SECRET_KEY;
   if (!secret) {
     if (process.env.NODE_ENV !== "production") return null;
@@ -89,12 +92,26 @@ export async function turnstileProblem(token: string | null, ip: string | null):
     return "The security check isn't set up on this site yet. Please try again later.";
   }
   if (!token) return "The security check under the form hasn't finished yet. Wait until it shows a tick, then try again.";
+  if (token.length > 2048) return "The security check failed. It has been renewed: please try again.";
   try {
     const body = new URLSearchParams({ secret, response: token });
     if (ip) body.set("remoteip", ip);
-    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body, cache: "no-store" });
-    const data = (await res.json()) as { success?: boolean; "error-codes"?: string[]; hostname?: string };
-    if (data.success) return null;
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body, cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    // Cloudflare answers a bad secret with HTTP 400 and error codes, so read the body before judging the status
+    const data = (await res.json().catch(() => {
+      throw new Error(`siteverify HTTP ${res.status}, unreadable reply`);
+    })) as { success?: boolean; "error-codes"?: string[]; hostname?: string; action?: string; metadata?: { result_with_testing_key?: boolean } };
+    // Cloudflare's test keys (local development) carry no action or real hostname
+    if (data.success && data.metadata?.result_with_testing_key) return null;
+    if (data.success) {
+      const hosts = (process.env.TURNSTILE_HOSTNAMES ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean);
+      // A token made for another form, or (when the list is set) on another website, isn't accepted
+      if (data.action !== action || (hosts.length && !hosts.includes((data.hostname ?? "").toLowerCase()))) {
+        console.error("Turnstile token for the wrong form or site", { expected: action, action: data.action, hostname: data.hostname });
+        return "The security check failed. It has been renewed: please try again.";
+      }
+      return null;
+    }
     const codes = data["error-codes"] ?? [];
     console.error("Turnstile rejected", { codes, hostname: data.hostname });
     if (codes.includes("invalid-input-secret")) return "The security check isn't set up correctly on this site. Please try again later.";

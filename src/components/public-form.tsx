@@ -5,6 +5,7 @@ import type { ActionState } from "./action-form";
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 type TurnstileOptions = {
   sitekey: string;
+  action?: string;
   callback?: () => void;
   "error-callback"?: (code: string) => void;
   "expired-callback"?: () => void;
@@ -21,7 +22,20 @@ declare global {
  * Cloudflare Turnstile check whose answer goes with the form (as cf-turnstile-response). The check is reset
  * after every answer from the server, because each one is valid only once.
  */
-export function PublicForm({ action, children, className, turnstileSiteKey }: { action: Action; children: React.ReactNode; className?: string; turnstileSiteKey?: string | null }) {
+export function PublicForm({
+  action,
+  children,
+  className,
+  turnstileSiteKey,
+  turnstileAction,
+}: {
+  action: Action;
+  children: React.ReactNode;
+  className?: string;
+  turnstileSiteKey?: string | null;
+  /** Names the form to Cloudflare; the server only accepts a token made for this action. */
+  turnstileAction?: string;
+}) {
   const [state, formAction] = useActionState(action, undefined);
   const box = useRef<HTMLDivElement>(null);
   const widget = useRef<string | null>(null);
@@ -35,6 +49,7 @@ export function PublicForm({ action, children, className, turnstileSiteKey }: { 
       if (window.turnstile && !widget.current)
         widget.current = window.turnstile.render(el, {
           sitekey: turnstileSiteKey,
+          action: turnstileAction,
           callback: () => setCheckError(null),
           // Shown on the page: e.g. 110200 means this website's address isn't on the Turnstile widget's domain list
           "error-callback": (code) => {
@@ -60,7 +75,7 @@ export function PublicForm({ action, children, className, turnstileSiteKey }: { 
       if (widget.current && window.turnstile) window.turnstile.remove(widget.current);
       widget.current = null;
     };
-  }, [turnstileSiteKey]);
+  }, [turnstileSiteKey, turnstileAction]);
 
   useEffect(() => {
     if (state && widget.current && window.turnstile) window.turnstile.reset(widget.current);

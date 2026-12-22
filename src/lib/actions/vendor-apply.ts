@@ -122,7 +122,7 @@ export async function startVendorApplication(_: ActionState, fd: FormData): Prom
     // A hidden field people don't see; bots tend to fill every field.
     if (str(fd, "faxNumber")) throw new FormError("Please try again.");
     const ip = await clientIp();
-    const botCheck = await turnstileProblem(str(fd, "cf-turnstile-response"), ip);
+    const botCheck = await turnstileProblem(str(fd, "cf-turnstile-response"), ip, "vendor_start");
     if (botCheck) throw new FormError(botCheck);
 
     const buId = int(fd, "businessUnitId");
@@ -457,7 +457,7 @@ export async function submitVendorApplication(_: ActionState, fd: FormData): Pro
     if (!app) throw new FormError("Your session has expired. Open the link from your email to continue.");
     if (app.status !== "DRAFT" && app.status !== "INFO_REQUESTED") throw new FormError("This application has already been submitted.");
     const ip = await clientIp();
-    const botCheck = await turnstileProblem(str(fd, "cf-turnstile-response"), ip);
+    const botCheck = await turnstileProblem(str(fd, "cf-turnstile-response"), ip, "vendor_submit");
     if (botCheck) throw new FormError(botCheck);
 
     // Everything again, in case something changed or expired since it was saved.

@@ -150,7 +150,7 @@ export default async function VendorApplyStart({ searchParams }: { searchParams:
             {!units.length ? (
               <Notice tone="info">We aren&apos;t accepting new vendor applications at the moment. Please check back later.</Notice>
             ) : (
-              <PublicForm action={startVendorApplication} turnstileSiteKey={turnstileSiteKey()}>
+              <PublicForm action={startVendorApplication} turnstileSiteKey={turnstileSiteKey()} turnstileAction="vendor_start">
                 <div className="grid gap-4 md:grid-cols-2">
                   <Field label="ERAM business unit you're applying to *">
                     <select name="businessUnitId" className="input" required defaultValue="">
