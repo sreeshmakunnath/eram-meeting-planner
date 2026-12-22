@@ -5,7 +5,11 @@ import { bidVisibleTo } from "@/lib/access";
 import type { SessionUser } from "@/lib/auth";
 import { BAND_MIDPOINT, BID_STAGE_GROUPS, isOpenStage, OPEN_BID_STAGES, PROBABILITY_BANDS, weighted, type BidStage, type ProbabilityBand } from "@/lib/bids";
 
-export async function dashboardBids(viewer: SessionUser) {
+/**
+ * `withoutConfidential`: leave confidential bids out (the Super Admin dashboard's default). `buId`: one unit only
+ * (a Super Admin looking at one unit keeps their own view, so confidential bids can be switched in there too).
+ */
+export async function dashboardBids(viewer: SessionUser, { withoutConfidential = false, buId }: { withoutConfidential?: boolean; buId?: number } = {}) {
   const b = schema.bids;
   return db
     .select({
@@ -35,7 +39,7 @@ export async function dashboardBids(viewer: SessionUser) {
     .innerJoin(schema.clients, eq(b.clientId, schema.clients.id))
     .innerJoin(schema.businessUnits, eq(b.businessUnitId, schema.businessUnits.id))
     .leftJoin(schema.users, eq(b.ownerId, schema.users.id))
-    .where(and(bidVisibleTo(viewer)));
+    .where(and(bidVisibleTo(viewer), withoutConfidential ? eq(b.confidential, false) : undefined, buId ? eq(b.businessUnitId, buId) : undefined));
 }
 export type DashBid = Awaited<ReturnType<typeof dashboardBids>>[number];
 

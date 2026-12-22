@@ -73,6 +73,18 @@ export default async function NewBidPage(props: { searchParams: Promise<{ client
               </select>
             </Field>
           </div>
+          <div className="mt-4">
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="checkbox" name="confidential" defaultChecked={false} className="mt-1" />
+                <span>
+                  <b>Confidential</b>
+                  <span className="block text-xs text-slate-500">
+                    Only you, the owner, people added to the bid team and Super Admins will see this bid. Managers, the unit&apos;s Admins and the
+                    client&apos;s account owner won&apos;t, and it&apos;s left out of reports and dashboards for everyone else.
+                  </span>
+                </span>
+              </label>
+          </div>
           <div className="mt-6 flex gap-2">
             <SubmitButton>Create bid</SubmitButton>
             <Link href="/bids" className="btn-secondary">

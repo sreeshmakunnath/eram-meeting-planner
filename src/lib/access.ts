@@ -219,9 +219,21 @@ export function mergeBuIds(me: SessionUser, picked: number[], existing: number[]
  *  - Admins of the client's business unit (a bid is always in its client's unit).
  * Nobody else: no tagging, sharing or access through other units, the client page or meetings. Every bid
  * query, page, export, aggregate and action goes through bidVisibleTo / canSeeBid / canEditBid / canControlBid.
+ *
+ * A CONFIDENTIAL bid narrows this to its creator, its current owner and its bid team (plus Super Admins): no
+ * managers, account owner, unit Admins or handover origin side.
  */
 export function bidVisibleTo(me: SessionUser): SQL | undefined {
   if (isSuperAdmin(me)) return undefined;
+  const b = schema.bids;
+  return or(
+    and(eq(b.confidential, false), normalBidVisibleTo(me)),
+    and(eq(b.confidential, true), or(eq(b.createdById, me.id), eq(b.ownerId, me.id), onBidTeam(me.id))),
+  )!;
+}
+
+/** The everyday rule above, for bids that aren't confidential. */
+function normalBidVisibleTo(me: SessionUser): SQL {
   const b = schema.bids;
   return or(
     me.buIds.length ? and(eq(b.ownerId, me.id), inArray(b.businessUnitId, me.buIds)) : undefined,
@@ -260,14 +272,16 @@ export async function canSeeBid(me: SessionUser, bidId: number) {
   return !!row;
 }
 
-type BidRef = { id: number; businessUnitId: number; ownerId: number | null };
+type BidRef = { id: number; businessUnitId: number; ownerId: number | null; confidential: boolean; createdById: number | null };
 
 /**
  * The owner side of a bid: edit it, transfer it, delete it and manage its team. Super Admin, the owner (while in
- * the bid's unit), the owner's managers at any level, or an Admin of the bid's unit.
+ * the bid's unit), the owner's managers at any level, or an Admin of the bid's unit. A confidential bid: Super
+ * Admin, its owner and its creator only.
  */
 export async function canControlBid(me: SessionUser, bid: BidRef) {
   if (isSuperAdmin(me)) return true;
+  if (bid.confidential) return bid.ownerId === me.id || bid.createdById === me.id;
   const inUnit = me.buIds.includes(bid.businessUnitId);
   if (inUnit && (isAdmin(me) || bid.ownerId === me.id)) return true;
   return bid.ownerId != null && (await teamIds(me.id)).includes(bid.ownerId);
@@ -276,7 +290,7 @@ export async function canControlBid(me: SessionUser, bid: BidRef) {
 /** Edit a bid's details, items, documents and stage: the owner side, or a team member while in the bid's unit. */
 export async function canEditBid(me: SessionUser, bid: BidRef) {
   if (await canControlBid(me, bid)) return true;
-  if (!me.buIds.includes(bid.businessUnitId)) return false;
+  if (!bid.confidential && !me.buIds.includes(bid.businessUnitId)) return false;
   const [row] = await db
     .select({ id: schema.bidTeam.userId })
     .from(schema.bidTeam)

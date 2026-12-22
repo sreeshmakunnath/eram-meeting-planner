@@ -140,6 +140,7 @@ export async function createBid(_: ActionState, fd: FormData): Promise<ActionSta
       sector: normalizeIndustry(str(fd, "sector")) ?? str(fd, "sector"),
       bidValue: num(fd, "bidValue", "Bid value"),
       probabilityBand: oneOf(PROBABILITY_BANDS, str(fd, "probabilityBand"), "Probability"),
+      confidential: fd.get("confidential") === "on",
       createdById: me.id,
     };
     data.ownerId = await checkOwner(data.ownerId ?? null, data.businessUnitId);
@@ -150,7 +151,7 @@ export async function createBid(_: ActionState, fd: FormData): Promise<ActionSta
     data.projectId = await resolveBidProject(me, clientId, fd);
     const [bid] = await db.insert(schema.bids).values(data).returning({ id: schema.bids.id });
     id = bid.id;
-    await audit(me.id, "BID_CREATED", "bid", id, { title: data.title, clientId, stage: "ENQUIRY" });
+    await audit(me.id, "BID_CREATED", "bid", id, { title: data.title, clientId, stage: "ENQUIRY", ...(data.confidential ? { confidential: true } : {}) });
     if (data.ownerId !== me.id) await tellOwner(me, data.ownerId, id, data.title);
     revalidatePath("/bids");
     // Created for someone else: the creator only keeps access through another rule (manager, Admin…)
@@ -196,6 +197,17 @@ export async function saveBidOverview(id: number, _: ActionState, fd: FormData):
       expectedStartDate: day(fd, "expectedStartDate"),
       notes: str(fd, "notes"),
     };
+    // Confidential: the owner side only (for a confidential bid that's its owner, its creator or a Super Admin)
+    if (control && fd.has("confidentialShown")) {
+      data.confidential = fd.get("confidential") === "on";
+      if (data.confidential && !before.confidential) {
+        const [pending] = await db
+          .select({ id: schema.bidHandovers.id })
+          .from(schema.bidHandovers)
+          .where(and(eq(schema.bidHandovers.bidId, id), eq(schema.bidHandovers.status, "PENDING")));
+        if (pending) throw new FormError("This bid has a handover waiting. Cancel it before making the bid confidential.");
+      }
+    }
     // The owner must be in the bid's unit (the picker lists only its members)
     data.ownerId = await checkOwner(data.ownerId ?? null, data.businessUnitId!);
     checkDates(data);
@@ -211,6 +223,8 @@ export async function saveBidOverview(id: number, _: ActionState, fd: FormData):
         await db.insert(schema.bidTeam).values({ bidId: id, userId: before.ownerId, addedById: me.id }).onConflictDoNothing();
     }
     await audit(me.id, "BID_UPDATED", "bid", id, { title: data.title, changed, ...handover });
+    if (data.confidential !== undefined && data.confidential !== before.confidential)
+      await audit(me.id, data.confidential ? "BID_CONFIDENTIAL_ON" : "BID_CONFIDENTIAL_OFF", "bid", id, { title: data.title });
     if (data.ownerId && data.ownerId !== before.ownerId) await tellOwner(me, data.ownerId, id, data.title!);
     revalidatePath(`/bids/${id}`);
     revalidatePath("/bids");
@@ -403,7 +417,7 @@ export async function transferOpenBids(fromUserId: number, _: ActionState, fd: F
     if (!toId || toId === fromUserId) throw new FormError("Pick the new owner.");
     const b = schema.bids;
     const open = await db
-      .select({ id: b.id, title: b.title, businessUnitId: b.businessUnitId, ownerId: b.ownerId })
+      .select({ id: b.id, title: b.title, businessUnitId: b.businessUnitId, ownerId: b.ownerId, confidential: b.confidential, createdById: b.createdById })
       .from(b)
       .where(and(eq(b.ownerId, fromUserId), inArray(b.stage, OPEN_BID_STAGES)));
     const mine: typeof open = [];

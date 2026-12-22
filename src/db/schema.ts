@@ -1000,6 +1000,8 @@ export const bids = pgTable(
     closedReason: text("closed_reason"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     notes: text("notes"),
+    /** Confidential: seen only by its creator, its owner, its bid team and Super Admins (see bidVisibleTo). */
+    confidential: boolean("confidential").default(false).notNull(),
     createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
     /** Who found the lead, and their unit at the time: BD credit, kept when the bid is handed to another unit. */
     originatedById: integer("originated_by_id").references(() => users.id, { onDelete: "set null" }),

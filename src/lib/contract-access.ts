@@ -13,7 +13,7 @@ export async function loadContract(me: SessionUser, id: number) {
   const [row] = await db
     .select({
       contract: c,
-      bid: { id: b.id, title: b.title, stage: b.stage, businessUnitId: b.businessUnitId, ownerId: b.ownerId, clientId: b.clientId, endClientId: b.endClientId, bidValue: b.bidValue },
+      bid: { id: b.id, title: b.title, stage: b.stage, businessUnitId: b.businessUnitId, ownerId: b.ownerId, confidential: b.confidential, createdById: b.createdById, clientId: b.clientId, endClientId: b.endClientId, bidValue: b.bidValue },
       clientName: schema.clients.name,
       clientCode: schema.clients.clientCode,
       unitName: schema.businessUnits.name,

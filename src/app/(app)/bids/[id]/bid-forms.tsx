@@ -84,6 +84,21 @@ export function OverviewForm({
               </label>
             </Wide>
           )}
+          {control && (
+            <Wide>
+              <input type="hidden" name="confidentialShown" value="1" />
+              <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input type="checkbox" name="confidential" defaultChecked={bid.confidential} className="mt-1" />
+                <span>
+                  <b>Confidential</b>
+                  <span className="block text-xs text-slate-500">
+                    Only its creator, the owner, people added to the bid team and Super Admins will see this bid. Managers, the unit&apos;s Admins and the
+                    client&apos;s account owner won&apos;t, and it&apos;s left out of reports and dashboards for everyone else.
+                  </span>
+                </span>
+              </label>
+            </Wide>
+          )}
           <Field label="End client" hint="When bidding through a main contractor.">
             <Select name="endClientId" value={bid.endClientId} options={endClients.map((c) => [c.id, c.name])} />
           </Field>

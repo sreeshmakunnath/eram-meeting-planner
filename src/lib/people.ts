@@ -296,7 +296,8 @@ export function personClients(me: SessionUser, userId: number) {
       country: c.country,
       unit: schema.businessUnits.name,
       owned: sql<boolean>`${c.accountOwnerId} = ${userId}`,
-      openBids: sql<number>`(select count(*) from bids b where b.client_id = ${c.id} and b.stage in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION','ON_HOLD'))`.mapWith(Number),
+      // Only bids the viewer may see (confidential ones stay out for everyone else)
+      openBids: sql<number>`(select count(*) from ${schema.bids} where ${schema.bids.clientId} = ${c.id} and ${inArray(schema.bids.stage, OPEN_BID_STAGES)} and ${bidVisibleTo(me) ?? sql`true`})`.mapWith(Number),
       lastMeeting: sql<string | null>`(select max(m.start_at) from meetings m where m.client_id = ${c.id} and m.status = 'COMPLETED')`,
       createdAt: c.createdAt,
     })

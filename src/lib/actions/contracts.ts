@@ -84,7 +84,7 @@ export async function createContract(bidId: number, _: ActionState, fd: FormData
   let id: number;
   try {
     const [bid] = await db
-      .select({ id: schema.bids.id, title: schema.bids.title, stage: schema.bids.stage, businessUnitId: schema.bids.businessUnitId, ownerId: schema.bids.ownerId })
+      .select({ id: schema.bids.id, title: schema.bids.title, stage: schema.bids.stage, businessUnitId: schema.bids.businessUnitId, ownerId: schema.bids.ownerId, confidential: schema.bids.confidential, createdById: schema.bids.createdById })
       .from(schema.bids)
       .where(and(eq(schema.bids.id, bidId), bidVisibleTo(me)));
     if (!bid) throw new FormError("Bid not found.");

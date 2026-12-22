@@ -25,6 +25,7 @@ export async function loadClientBids(me: SessionUser, clientId: number) {
       closingDate: b.closingDate,
       unit: schema.businessUnits.code,
       projectId: b.projectId,
+      confidential: b.confidential,
       viaClient: sql<string | null>`case when ${b.clientId} <> ${clientId} then ${main.name} end`,
     })
     .from(b)
@@ -111,7 +112,8 @@ function BidRows({ bids }: { bids: ClientBid[] }) {
           return (
             <tr key={b.id} className="hover:bg-slate-50">
               <td className="max-w-[20rem]">
-                <Link href={`/bids/${b.id}`} className="link block truncate font-medium">
+                <Link href={`/bids/${b.id}`} className="link block truncate font-medium" title={b.confidential ? "Confidential bid" : undefined}>
+                  {b.confidential && <span aria-label="Confidential">🔒 </span>}
                   {b.title}
                 </Link>
                 {b.viaClient && <span className="text-xs text-slate-500">End client, via {b.viaClient}</span>}

@@ -323,6 +323,13 @@
       "when": 1797918079112,
       "tag": "0045_bid_on_hold",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797919834660,
+      "tag": "0046_bid_confidential",
+      "breakpoints": true
     }
   ]
 }

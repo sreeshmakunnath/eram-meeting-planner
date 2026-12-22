@@ -1,0 +1,1 @@
+ALTER TABLE "bids" ADD COLUMN "confidential" boolean DEFAULT false NOT NULL;

@@ -136,6 +136,11 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
           </>
         }
       />
+      {bid.confidential && (
+        <Notice tone="info">
+          🔒 <b>Confidential bid.</b> Only its creator, its owner, the bid team and Super Admins can see it.
+        </Notice>
+      )}
       {sp.msg === "denied" && <Notice tone="error">Only the bid owner, the owner&apos;s managers and the unit&apos;s Admins can do that.</Notice>}
       {sp.msg === "has-contract" && <Notice tone="error">This bid has a contract, so it can&apos;t be deleted. Delete the contract first.</Notice>}
       {pending && (
@@ -404,7 +409,7 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
               )}
             </section>
           )}
-          {control && open && !pending && (
+          {control && open && !pending && !bid.confidential && (
             <details className="card p-4 text-sm">
               <summary className="cursor-pointer font-semibold text-navy">Hand over to another unit…</summary>
               <ActionForm action={requestHandover.bind(null, id)} className="mt-3 space-y-2">

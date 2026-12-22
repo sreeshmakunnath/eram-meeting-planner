@@ -205,7 +205,7 @@ export async function updateUser(_: ActionState, fd: FormData): Promise<ActionSt
 
 export async function setUserStatus(id: number, status: "ACTIVE" | "INACTIVE") {
   const admin = await requireAdmin();
-  let leftOver: { id: number; businessUnitId: number }[] = [];
+  let leftOver: { id: number; businessUnitId: number; confidential: boolean }[] = [];
   if (!(await canManageUser(admin, id))) redirect("/admin/users?msg=denied");
   if (id === admin.id && status === "INACTIVE") redirect(`/admin/users/${id}?msg=self`);
   if (status === "INACTIVE") {
@@ -222,7 +222,7 @@ export async function setUserStatus(id: number, status: "ACTIVE" | "INACTIVE") {
     // edit are considered: the existence of bids in other units is never revealed to them. Those go to the
     // Admins of their units (and Super Admins) as a notice once the user is deactivated.
     const open = await db
-      .select({ id: schema.bids.id, businessUnitId: schema.bids.businessUnitId, ownerId: schema.bids.ownerId })
+      .select({ id: schema.bids.id, businessUnitId: schema.bids.businessUnitId, ownerId: schema.bids.ownerId, confidential: schema.bids.confidential, createdById: schema.bids.createdById })
       .from(schema.bids)
       .where(and(eq(schema.bids.ownerId, id), inArray(schema.bids.stage, OPEN_BID_STAGES)));
     for (const bid of open) if (await canControlBid(admin, bid)) redirect(`/admin/users/${id}?msg=hasbids`);
@@ -260,13 +260,15 @@ export async function sendPasswordLink(id: number) {
  * A deactivated user still owns open bids the deactivating Admin couldn't see: tell the Admins of those units
  * and the Super Admins (each sees only the count for units they're allowed to see).
  */
-async function tellUnitsToTransfer(userId: number, bids: { id: number; businessUnitId: number }[]) {
+async function tellUnitsToTransfer(userId: number, bids: { id: number; businessUnitId: number; confidential: boolean }[]) {
   const [user] = await db.select({ fullName: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, userId));
   const units = [...new Set(bids.map((b) => b.businessUnitId))];
   const supers = (await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.role, "SUPER_ADMIN"), eq(schema.users.status, "ACTIVE")))).map((u) => u.id);
   const body = (n: number) => `${user?.fullName ?? "A user"} was deactivated and still owns ${n} open bid${n === 1 ? "" : "s"}. Transfer ${n === 1 ? "it" : "them"} from their user page.`;
   for (const bu of units) {
-    const n = bids.filter((b) => b.businessUnitId === bu).length;
+    // Confidential bids are counted for Super Admins only
+    const n = bids.filter((b) => b.businessUnitId === bu && !b.confidential).length;
+    if (!n) continue;
     const admins = await db
       .select({ id: schema.users.id })
       .from(schema.users)

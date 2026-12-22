@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { and, count, eq } from "drizzle-orm";
+import { db, schema } from "@/db";
 import { PdfButton } from "@/components/pdf-export";
 import { AutoSubmitSelect } from "@/components/auto-submit-select";
 import { Donut, KpiTile, ValueColumns } from "@/components/dashboard-charts";
@@ -117,7 +119,7 @@ function BidList({ rows, empty, detail }: { rows: DashBid[]; empty: string; deta
  * units' bids (one unit when picked); a Super Admin all. The period (issue date) applies to results; the open
  * pipeline is always as of today.
  */
-export default async function BidDashboard(props: { searchParams: Promise<{ bu?: string; from?: string; to?: string; tab?: string }> }) {
+export default async function BidDashboard(props: { searchParams: Promise<{ bu?: string; from?: string; to?: string; tab?: string; confidential?: string }> }) {
   const sp = await props.searchParams;
   const me = await requireAdmin();
   const units = await selectableBus(me);
@@ -131,15 +133,23 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
   const to = isDay(sp.to) ? sp.to! : today;
   const tab = TABS.includes(sp.tab as (typeof TABS)[number]) ? sp.tab! : "pipeline";
 
-  const all = await dashboardBids(viewer);
+  // Super Admins: confidential bids are left out unless switched in (?confidential=1)
+  const superAdmin = isSuperAdmin(me);
+  const withConfidential = superAdmin && sp.confidential === "1";
+  const [all, [conf]] = await Promise.all([
+    superAdmin ? dashboardBids(me, { withoutConfidential: !withConfidential, buId: scoped?.buIds[0] }) : dashboardBids(viewer),
+    superAdmin
+      ? db.select({ n: count() }).from(schema.bids).where(and(eq(schema.bids.confidential, true), scoped ? eq(schema.bids.businessUnitId, scoped.buIds[0]) : undefined))
+      : Promise.resolve([{ n: 0 }]),
+  ]);
   const s = bidStats(all, { from, to }, today);
   const t = s.totals;
   const q = (extra: Record<string, string | undefined>) => {
-    const p = new URLSearchParams(Object.entries({ bu: scoped ? String(scoped.buIds[0]) : undefined, from: sp.from, to: sp.to, ...extra }).filter(([, v]) => v) as [string, string][]);
+    const p = new URLSearchParams(Object.entries({ bu: scoped ? String(scoped.buIds[0]) : undefined, from: sp.from, to: sp.to, confidential: withConfidential ? "1" : undefined, ...extra }).filter(([, v]) => v) as [string, string][]);
     return `/bids/dashboard${p.size ? `?${p}` : ""}`;
   };
   const listHref = (extra: Record<string, string>) => {
-    const p = new URLSearchParams({ ...(scoped ? { bu: String(scoped.buIds[0]) } : {}), ...extra });
+    const p = new URLSearchParams({ ...(scoped ? { bu: String(scoped.buIds[0]) } : {}), ...(superAdmin && !withConfidential ? { conf: "hide" } : {}), ...extra });
     return `/bids?${p}`;
   };
   const periodLabel = `${fmtPlainDate(from)} – ${fmtPlainDate(to)}`;
@@ -184,7 +194,17 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
           <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">To</span>
           <input type="date" name="to" defaultValue={to} className="input" />
         </label>
+        {withConfidential && <input type="hidden" name="confidential" value="1" />}
         <button className="btn-primary">Apply</button>
+        {superAdmin && conf.n > 0 && (
+          <Link
+            href={q({ tab: tab === "pipeline" ? undefined : tab, confidential: withConfidential ? "" : "1" })}
+            className={`self-center rounded-full border px-3 py-1 text-sm ${withConfidential ? "border-amber-300 bg-amber-50 font-semibold text-amber-800" : "border-slate-200 bg-white text-slate-600 hover:border-brand/40"}`}
+            title={withConfidential ? "Click to leave confidential bids out" : "Click to include confidential bids in the figures"}
+          >
+            🔒 Confidential bids: {withConfidential ? "included" : "left out"} ({conf.n})
+          </Link>
+        )}
         <p className="ml-auto max-w-sm text-xs text-slate-500">The period applies to results (win rate, won value, issued). The open pipeline is always as of today.</p>
       </form>
 

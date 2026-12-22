@@ -32,7 +32,7 @@ const messages: Record<string, { tone: "ok" | "error"; text: string }> = {
 async function OpenBids({ me, userId, name }: { me: SessionUser; userId: number; name: string }) {
   const b = schema.bids;
   const open = await db
-    .select({ id: b.id, title: b.title, stage: b.stage, closingDate: b.closingDate, businessUnitId: b.businessUnitId, ownerId: b.ownerId, client: schema.clients.name })
+    .select({ id: b.id, title: b.title, stage: b.stage, closingDate: b.closingDate, businessUnitId: b.businessUnitId, ownerId: b.ownerId, confidential: b.confidential, createdById: b.createdById, client: schema.clients.name })
     .from(b)
     .innerJoin(schema.clients, eq(b.clientId, schema.clients.id))
     .where(and(eq(b.ownerId, userId), inArray(b.stage, OPEN_BID_STAGES)))

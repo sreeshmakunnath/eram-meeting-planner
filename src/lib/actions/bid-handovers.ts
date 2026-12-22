@@ -49,6 +49,8 @@ export async function requestHandover(bidId: number, _: ActionState, fd: FormDat
     if (!bid) throw new FormError("Bid not found.");
     if (!(await canControlBid(me, bid))) throw new FormError("Only the bid owner, the owner's managers and the unit's Admins can hand a bid over.");
     if (!isOpenStage(bid.stage)) throw new FormError("Only open bids can be handed over.");
+    // The receiving unit's Admins would see it
+    if (bid.confidential) throw new FormError("A confidential bid can't be handed over. Untick Confidential first.");
     const toBuId = int(fd, "toBuId");
     if (!toBuId || toBuId === bid.businessUnitId) throw new FormError("Pick the business unit to hand the bid to.");
     const [unit] = await db

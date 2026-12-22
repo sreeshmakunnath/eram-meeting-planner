@@ -35,6 +35,8 @@ type Search = {
   to?: string;
   by?: string;
   mine?: string; msg?: string;
+  /** Super Admins: "only" = confidential bids only, "hide" = leave them out. */
+  conf?: string;
 };
 
 /** Which date the period filter applies to. */
@@ -72,6 +74,8 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
   const buId = idOf(sp.bu);
   if (buId) where.push(eq(b.businessUnitId, buId));
   if (sp.mine === "1") where.push(myBids(me.id)); // owned or on the bid team
+  if (isSuperAdmin(me) && sp.conf === "only") where.push(eq(b.confidential, true));
+  if (isSuperAdmin(me) && sp.conf === "hide") where.push(eq(b.confidential, false));
   if (sp.owner === "none") where.push(isNull(b.ownerId));
   else if (idOf(sp.owner)) where.push(eq(b.ownerId, idOf(sp.owner)!));
   const clientId = idOf(sp.client);
@@ -105,6 +109,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         band: b.probabilityBand,
         closingDate: b.closingDate,
         quotationRef: b.quotationRef,
+        confidential: b.confidential,
         projectId: b.projectId,
         project: schema.clientProjects.name,
       })
@@ -174,6 +179,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         from: from ?? undefined,
         to: to ?? undefined,
         by: from || to ? by : undefined,
+        conf: sp.conf,
       }).filter(([, v]) => v) as [string, string][],
     );
     if (stage !== "OPEN") p.set("stage", stage);
@@ -301,7 +307,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
       <FilterBar
         keep={{ stage: sp.stage, mine: sp.mine === "1" ? "1" : undefined }}
         clearHref={stageFilter === "OPEN" ? "/bids" : `/bids?stage=${stageFilter}`}
-        active={countActive(sp, ["q", "bu", "owner", "client", "from", "to"])}
+        active={countActive(sp, ["q", "bu", "owner", "client", "from", "to", "conf"])}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={sp.q} placeholder="Title, project, client, quotation or tender no." className="input" />
@@ -336,6 +342,15 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
                   {u.name}
                 </option>
               ))}
+            </select>
+          </FilterField>
+        )}
+        {isSuperAdmin(me) && (
+          <FilterField label="Confidential" size="sm">
+            <select name="conf" defaultValue={sp.conf ?? ""} className="input">
+              <option value="">Include</option>
+              <option value="only">Only confidential</option>
+              <option value="hide">Leave out</option>
             </select>
           </FilterField>
         )}
@@ -386,7 +401,8 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
                 return (
                   <tr key={r.id} className="hover:bg-slate-50">
                     <td className="max-w-[18rem]">
-                      <Link href={`/bids/${r.id}`} className="link block truncate font-medium">
+                      <Link href={`/bids/${r.id}`} className="link block truncate font-medium" title={r.confidential ? "Confidential: only its creator, owner, bid team and Super Admins see it" : undefined}>
+                        {r.confidential && <span aria-label="Confidential">🔒 </span>}
                         {r.title}
                       </Link>
                       {r.project && (

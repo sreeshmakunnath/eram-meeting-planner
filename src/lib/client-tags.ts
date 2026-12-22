@@ -41,7 +41,7 @@ const NOT_ACTIVITY = ["CLIENTS_IMPORTED", "VENDOR_REGS_IMPORTED", "CONTACTS_IMPO
 /**
  * When anything last happened on the client: a change logged on it (details, stage, contacts, vendor
  * registration work, handovers), or a meeting, task, bid, daily-log entry or vendor registration about it.
- * Uploads themselves don't count (a registration's "Last updated" from the old system does). Null = nothing yet.
+ * Confidential bids don't count (they'd show that something is going on). Uploads themselves don't count (a registration's "Last updated" from the old system does). Null = nothing yet.
  */
 export const lastActivitySql = () =>
   sql<Date | null>`greatest(
@@ -51,7 +51,7 @@ export const lastActivitySql = () =>
     )})),
     (select max(m.updated_at) from meetings m where m.client_id = ${outerId}),
     (select max(t.updated_at) from tasks t where t.client_id = ${outerId}),
-    (select max(b.updated_at) from bids b where b.client_id = ${outerId}),
+    (select max(b.updated_at) from bids b where b.client_id = ${outerId} and not b.confidential),
     (select max(l.created_at) from daily_logs l where l.client_id = ${outerId}),
     (select max(v.updated_at) from vendor_registrations v where v.client_id = ${outerId} and (v.import_id is null or v.updated_at <> v.created_at))
   )`.mapWith((v) => (v ? new Date(v) : null));
