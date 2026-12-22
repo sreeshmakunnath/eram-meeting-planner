@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { DocAddForm } from "@/components/doc-add-form";
 import { Badge, Field } from "@/components/ui";
 import {
   addVendorDocument,
@@ -30,7 +31,8 @@ export type VendorReg = {
   updatedAt: string;
   importId: number | null;
   canWork: boolean;
-  documents: { id: number; name: string; url: string | null; addedBy: string | null; createdAt: string }[];
+  /** A link (url) or an uploaded file (fileName, opened through the app). */
+  documents: { id: number; name: string; url: string | null; fileName: string | null; addedBy: string | null; createdAt: string }[];
 };
 
 type Person = { id: number; fullName: string };
@@ -226,12 +228,25 @@ function RegistrationCard({ clientId, reg, manage, people }: { clientId: number;
                   <div className="min-w-0">
                     {d.url ? (
                       <a href={d.url} target="_blank" rel="noreferrer" className="link">
+                        {d.name} ↗
+                      </a>
+                    ) : d.fileName ? (
+                      <a href={`/api/vendor-registrations/documents/${d.id}`} target="_blank" rel="noopener" className="link">
                         {d.name}
                       </a>
                     ) : (
                       d.name
                     )}
                     <div className="text-xs text-slate-500">
+                      {d.fileName && (
+                        <>
+                          {d.fileName} ·{" "}
+                          <a href={`/api/vendor-registrations/documents/${d.id}?download=1`} className="link">
+                            Download
+                          </a>{" "}
+                          ·{" "}
+                        </>
+                      )}
                       {d.addedBy ?? "—"} · {day(d.createdAt)}
                     </div>
                   </div>
@@ -245,15 +260,13 @@ function RegistrationCard({ clientId, reg, manage, people }: { clientId: number;
             </ul>
           )}
           {reg.canWork && (
-            <ActionForm action={addVendorDocument.bind(null, clientId, reg.id)} className="space-y-2 rounded-md bg-slate-50 p-3">
-              <div className="grid gap-2 sm:grid-cols-2">
-                <input name="name" className="input" placeholder="Document name, e.g. CR copy" maxLength={200} required />
-                <input name="url" type="url" className="input" placeholder="SharePoint link" maxLength={1000} required />
-              </div>
-              <div className="flex justify-end">
-                <SubmitButton variant="secondary">Add document</SubmitButton>
-              </div>
-            </ActionForm>
+            <DocAddForm
+              action={addVendorDocument.bind(null, clientId, reg.id)}
+              uploadUrl="/api/vendor-registrations/upload"
+              uploadFields={{ clientId, registrationId: reg.id }}
+              compact
+              namePlaceholder="e.g. CR copy"
+            />
           )}
         </div>
       </div>
@@ -263,7 +276,7 @@ function RegistrationCard({ clientId, reg, manage, people }: { clientId: number;
           <form
             action={deleteVendorRegistration.bind(null, clientId, reg.id)}
             onSubmit={(e) => {
-              if (!confirm(`Delete "${reg.title}" and its document links?`)) e.preventDefault();
+              if (!confirm(`Delete "${reg.title}" and its documents?`)) e.preventDefault();
             }}
           >
             <button className="text-xs text-red-600 hover:underline">Delete registration</button>

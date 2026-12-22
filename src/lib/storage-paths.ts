@@ -106,3 +106,7 @@ export async function signatureFileKey(userId: number) {
 }
 
 export const mailingFileKey = (mailingId: number, fileName: string | null, ext: string) => newKey(`shared/vendor-mailings/M${mailingId}`, fileName, ext);
+
+// ---------- incoming folders (uploads waiting to be attached) ----------
+export const bidUploadScope = (bidId: number) => `bids/b${bidId}`;
+export const registrationUploadScope = (registrationId: number) => `registrations/r${registrationId}`;

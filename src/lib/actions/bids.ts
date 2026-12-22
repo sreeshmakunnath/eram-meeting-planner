@@ -25,6 +25,9 @@ import { FormError, int, req, str, toFormError } from "@/lib/form";
 import { notify } from "@/lib/notifications";
 import { resolveBidProject } from "@/lib/projects";
 import { normalizeCountry } from "@/lib/countries";
+import { deleteFile } from "@/lib/storage";
+import { bidDocKey, bidUploadScope } from "@/lib/storage-paths";
+import { fileAway, takeDocInput } from "@/lib/upload-request";
 
 type BidInsert = typeof schema.bids.$inferInsert;
 /** Stages that need the submission date and bid value. */
@@ -361,7 +364,9 @@ export async function deleteBid(id: number) {
       hasContract = true;
       throw new Error("has a contract");
     }
+    const files = await db.select({ key: schema.bidDocuments.storageKey }).from(schema.bidDocuments).where(eq(schema.bidDocuments.bidId, id));
     await db.delete(schema.bids).where(eq(schema.bids.id, id));
+    for (const f of files) if (f.key) await deleteFile(f.key);
     await audit(me.id, "BID_DELETED", "bid", id, { title: bid.title, stage: bid.stage });
     ok = true;
   } catch {}
@@ -369,17 +374,20 @@ export async function deleteBid(id: number) {
   redirect(ok ? "/bids?msg=deleted" : `/bids/${id}?msg=${hasContract ? "has-contract" : "denied"}`);
 }
 
-const isLink = (s: string) => /^https?:\/\/\S+$/i.test(s);
-
-/** Adds a document (name + SharePoint link). Same people as editing the bid. */
+/** Adds a document: an uploaded file (filed under the client's folder) or a link. Same people as editing the bid. */
 export async function addBidDocument(id: number, _: ActionState, fd: FormData): Promise<ActionState> {
   try {
     const me = await requireUser();
     const bid = await loadForEdit(me, id);
     const name = req(fd, "name", "Document name").slice(0, 200);
-    const url = req(fd, "url", "Link");
-    if (!isLink(url) || url.length > 1000) throw new FormError("Paste the SharePoint link (starting with https://).");
-    await db.insert(schema.bidDocuments).values({ bidId: id, name, url, addedById: me.id });
+    const input = await takeDocInput(fd, bidUploadScope(id));
+    if (input.kind === "link") await db.insert(schema.bidDocuments).values({ bidId: id, name, url: input.url, addedById: me.id });
+    else {
+      const key = await bidDocKey(id, input.fileName, input.up.ext);
+      await fileAway(input.up.key, key, () =>
+        db.insert(schema.bidDocuments).values({ bidId: id, name, storageKey: key, fileName: input.fileName, mimeType: input.mimeType, sizeBytes: input.up.size, sha256: input.up.sha256, addedById: me.id }),
+      );
+    }
     await audit(me.id, "BID_DOC_ADDED", "bid", id, { title: bid.title, document: name });
     revalidatePath(`/bids/${id}`);
     return { ok: `Added ${name}.` };
@@ -397,7 +405,10 @@ export async function removeBidDocument(id: number, docId: number) {
       .delete(schema.bidDocuments)
       .where(and(eq(schema.bidDocuments.id, docId), eq(schema.bidDocuments.bidId, id)))
       .returning();
-    if (doc) await audit(me.id, "BID_DOC_REMOVED", "bid", id, { title: bid.title, document: doc.name });
+    if (doc) {
+      if (doc.storageKey) await deleteFile(doc.storageKey);
+      await audit(me.id, "BID_DOC_REMOVED", "bid", id, { title: bid.title, document: doc.name });
+    }
     ok = true;
   } catch {}
   revalidatePath(`/bids/${id}`);

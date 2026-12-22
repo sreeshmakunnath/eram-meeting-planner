@@ -44,7 +44,7 @@ export default async function PrintBid(props: { params: Promise<{ id: string }>;
     one(db.select({ name: schema.businessUnits.name }).from(schema.businessUnits).where(eq(schema.businessUnits.id, bid.businessUnitId))),
     bid.ownerId ? one(db.select({ name: schema.users.fullName, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, bid.ownerId))) : undefined,
     db.select().from(schema.bidItems).where(eq(schema.bidItems.bidId, id)).orderBy(asc(schema.bidItems.position)),
-    internal ? db.select({ name: schema.bidDocuments.name, url: schema.bidDocuments.url }).from(schema.bidDocuments).where(eq(schema.bidDocuments.bidId, id)) : Promise.resolve([]),
+    internal ? db.select({ name: schema.bidDocuments.name, url: schema.bidDocuments.url, fileName: schema.bidDocuments.fileName }).from(schema.bidDocuments).where(eq(schema.bidDocuments.bidId, id)) : Promise.resolve([]),
   ]);
 
   const months = (n: number | null) => (n ? `${n} month${n === 1 ? "" : "s"}` : null);
@@ -115,7 +115,7 @@ export default async function PrintBid(props: { params: Promise<{ id: string }>;
               ["Expected award", bid.expectedAwardDate ? fmtPlainDate(bid.expectedAwardDate) : null],
               ["Risk factors", bid.risks],
               ["Notes", bid.notes],
-              ["Documents", documents.length ? documents.map((d) => `${d.name}: ${d.url}`).join("\n") : null],
+              ["Documents", documents.length ? documents.map((d) => (d.url ? `${d.name}: ${d.url}` : `${d.name} (file: ${d.fileName})`)).join("\n") : null],
             ],
           ],
         ] as [string, Row[]][])

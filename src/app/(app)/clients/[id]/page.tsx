@@ -85,7 +85,7 @@ async function loadVendorRegs(clientId: number, meId: number, manage: boolean): 
     canWork: manage || r.assigneeId === meId,
     documents: docs
       .filter((d) => d.doc.registrationId === r.id)
-      .map((d) => ({ id: d.doc.id, name: d.doc.name, url: d.doc.url, addedBy: d.addedBy, createdAt: d.doc.createdAt.toISOString() })),
+      .map((d) => ({ id: d.doc.id, name: d.doc.name, url: d.doc.url, fileName: d.doc.fileName, addedBy: d.addedBy, createdAt: d.doc.createdAt.toISOString() })),
   }));
 }
 

@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import { allowedBuIds, bidVisibleTo, canControlBid, canEditBid, contactVisibleTo } from "@/lib/access";
 import { addBidDocument, deleteBid, removeBidDocument, addBidTeamMember, removeBidTeamMember } from "@/lib/actions/bids";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { DocAddForm } from "@/components/doc-add-form";
 import { requireUser } from "@/lib/auth";
 import { cancelHandover, requestHandover } from "@/lib/actions/bid-handovers";
 import { handoverLog } from "@/lib/bid-handovers";
@@ -15,6 +16,9 @@ import { contractBadge } from "@/lib/contracts";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
 import { activeBusinessUnits, activeUsers, bidClientOptions, clientOptions, projectOptions } from "@/lib/queries";
 import { CommercialForm, OverviewForm, StageForm } from "./bid-forms";
+
+/** A file size for people: 340 KB, 2.4 MB. */
+const fileSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
 
 const TABS = ["overview", "commercial", "documents", "activity"] as const;
 
@@ -73,7 +77,7 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
           .orderBy(asc(schema.bidItems.position))
       : Promise.resolve([]),
     db
-      .select({ id: schema.bidDocuments.id, name: schema.bidDocuments.name, url: schema.bidDocuments.url, at: schema.bidDocuments.createdAt, by: schema.users.fullName })
+      .select({ id: schema.bidDocuments.id, name: schema.bidDocuments.name, url: schema.bidDocuments.url, file: schema.bidDocuments.fileName, size: schema.bidDocuments.sizeBytes, at: schema.bidDocuments.createdAt, by: schema.users.fullName })
       .from(schema.bidDocuments)
       .leftJoin(schema.users, eq(schema.bidDocuments.addedById, schema.users.id))
       .where(eq(schema.bidDocuments.bidId, id))
@@ -237,16 +241,32 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
             <div className="grid gap-4 lg:grid-cols-3">
               <section className="card lg:col-span-2">
                 {documents.length === 0 ? (
-                  <p className="p-4 text-sm text-slate-500">No documents yet.{canEdit ? " Add the SharePoint link of each tender document, costing sheet or submission." : ""}</p>
+                  <p className="p-4 text-sm text-slate-500">No documents yet.{canEdit ? " Upload each tender document, costing sheet or submission, or add its SharePoint link." : ""}</p>
                 ) : (
                   <ul className="divide-y divide-slate-100 text-sm">
                     {documents.map((d) => (
                       <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                         <span className="min-w-0">
-                          <a href={d.url ?? undefined} target="_blank" rel="noopener noreferrer" className="link block truncate font-medium">
-                            {d.name} ↗
-                          </a>
+                          {d.url ? (
+                            <a href={d.url} target="_blank" rel="noopener noreferrer" className="link block truncate font-medium">
+                              {d.name} ↗
+                            </a>
+                          ) : (
+                            <a href={`/api/bids/documents/${d.id}`} target="_blank" rel="noopener" className="link block truncate font-medium">
+                              {d.name}
+                            </a>
+                          )}
                           <span className="text-xs text-slate-500">
+                            {d.file && (
+                              <>
+                                {d.file}
+                                {d.size ? ` · ${fileSize(d.size)}` : ""} ·{" "}
+                                <a href={`/api/bids/documents/${d.id}?download=1`} className="link">
+                                  Download
+                                </a>{" "}
+                                ·{" "}
+                              </>
+                            )}
                             Added {d.by ? `by ${d.by} ` : ""}on {fmtDateTime(d.at)}
                           </span>
                         </span>
@@ -261,18 +281,9 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
                 )}
               </section>
               {canEdit && (
-                <ActionForm action={addBidDocument.bind(null, id)} className="card space-y-3 p-4">
-                  <h3 className="font-semibold text-navy">Add a document</h3>
-                  <label className="block">
-                    <span className="label">Name *</span>
-                    <input name="name" className="input" maxLength={200} required placeholder="e.g. Technical proposal rev. 2" />
-                  </label>
-                  <label className="block">
-                    <span className="label">SharePoint link *</span>
-                    <input name="url" type="url" className="input" required placeholder="https://…sharepoint.com/…" />
-                  </label>
-                  <SubmitButton>Add document</SubmitButton>
-                </ActionForm>
+                <div>
+                  <DocAddForm action={addBidDocument.bind(null, id)} uploadUrl="/api/bids/upload" uploadFields={{ bidId: id }} />
+                </div>
               )}
             </div>
           )}

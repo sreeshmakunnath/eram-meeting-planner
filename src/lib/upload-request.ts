@@ -76,3 +76,32 @@ export async function readTicketRequest(req: Request): Promise<UploadTicketReque
     return null;
   }
 }
+
+// ---------- documents that are either an uploaded file or a link (bids, vendor registrations) ----------
+
+const DOC_EXTS = ["pdf", "docx", "xlsx", "jpg", "png"] as const;
+const DOC_MIME: Record<(typeof DOC_EXTS)[number], string> = {
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  jpg: "image/jpeg",
+  png: "image/png",
+};
+const DOC_LABEL: Record<string, string> = { pdf: "PDF", docx: "Word", xlsx: "Excel", jpg: "JPG", png: "PNG" };
+
+/**
+ * Reads the "Add a document" form (src/components/doc-add-form.tsx): an upload waiting in `scope`, checked like
+ * any other, or a link (https only).
+ */
+export async function takeDocInput(fd: FormData, scope: string) {
+  const fileKey = fd.get("fileKey");
+  if (typeof fileKey === "string" && fileKey) {
+    const up = await takeUpload(fileKey, scope, DOC_EXTS, (e) => DOC_LABEL[e] ?? e);
+    const raw = fd.get("fileName");
+    const fileName = (typeof raw === "string" ? raw : "file").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").slice(0, 255) || "file";
+    return { kind: "file" as const, up, fileName, mimeType: DOC_MIME[up.ext as (typeof DOC_EXTS)[number]] };
+  }
+  const url = typeof fd.get("url") === "string" ? (fd.get("url") as string).trim() : "";
+  if (!/^https?:\/\/\S+$/i.test(url) || url.length > 1000) throw new FormError("Upload a file, or paste the link (starting with https://).");
+  return { kind: "link" as const, url };
+}

@@ -6,11 +6,15 @@ import type { ActionState } from "@/components/action-form";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notifications";
-import { canManageClient, canSeeClient, usersWhoCanSeeClient } from "@/lib/access";
+import { usersWhoCanSeeClient } from "@/lib/access";
 import { requireUser, type SessionUser } from "@/lib/auth";
 import { FormError, int, str, toFormError } from "@/lib/form";
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
+import { deleteFile } from "@/lib/storage";
+import { registrationDocKey, registrationUploadScope } from "@/lib/storage-paths";
+import { fileAway, takeDocInput } from "@/lib/upload-request";
 import { VENDOR_REG_LABEL, VENDOR_REG_STATUSES, type VendorRegStatus } from "@/lib/vendor-reg";
+import { loadVendorReg } from "@/lib/vendor-reg-access";
 
 const isUrl = (s: string) => /^https?:\/\/\S+$/i.test(s);
 const dateStr = (fd: FormData, key: string) => {
@@ -18,29 +22,7 @@ const dateStr = (fd: FormData, key: string) => {
   return s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
 };
 
-/**
- * Who may do what with a client's vendor registrations:
- * - see them (status, portal link, username, documents): anyone who can see the client;
- * - work on one (status, portal details, password, documents): its assignee or whoever manages the client;
- * - create, reassign or delete: whoever manages the client (account owner, its BU Admins, managers, Super Admin).
- */
-async function vendorRegAccess(me: SessionUser, client: { id: number; accountOwnerId: number | null }, reg?: { assigneeId: number | null }) {
-  const manage = await canManageClient(me, client);
-  return { manage, work: manage || (!!reg && reg.assigneeId === me.id) };
-}
-
-async function load(me: SessionUser, clientId: number, regId?: number) {
-  const [client] = await db.select().from(schema.clients).where(eq(schema.clients.id, clientId));
-  if (!client || !(await canSeeClient(me, clientId))) throw new FormError("You don't have access to this client.");
-  const [reg] = regId
-    ? await db
-        .select()
-        .from(schema.vendorRegistrations)
-        .where(and(eq(schema.vendorRegistrations.id, regId), eq(schema.vendorRegistrations.clientId, clientId)))
-    : [];
-  if (regId && !reg) throw new FormError("Registration not found.");
-  return { client, reg, ...(await vendorRegAccess(me, client, reg)) };
-}
+const load = loadVendorReg;
 
 /** The assignee must be someone who can open the client, or they couldn't see the work. */
 async function checkAssignee(clientId: number, assigneeId: number | null) {
@@ -156,11 +138,16 @@ export async function addVendorDocument(clientId: number, regId: number, _: Acti
     const me = await requireUser();
     const { reg, work } = await load(me, clientId, regId);
     if (!work) throw new FormError("Only the assignee, the account owner, Admins and managers can add documents.");
-    const name = str(fd, "name");
-    const url = str(fd, "url");
+    const name = str(fd, "name")?.slice(0, 200);
     if (!name) throw new FormError("Document name is required.");
-    if (!url || !isUrl(url)) throw new FormError("Paste the SharePoint link (starting with https://).");
-    await db.insert(schema.vendorRegDocuments).values({ registrationId: regId, name, url, addedById: me.id });
+    const input = await takeDocInput(fd, registrationUploadScope(regId));
+    if (input.kind === "link") await db.insert(schema.vendorRegDocuments).values({ registrationId: regId, name, url: input.url, addedById: me.id });
+    else {
+      const key = await registrationDocKey(regId, input.fileName, input.up.ext);
+      await fileAway(input.up.key, key, () =>
+        db.insert(schema.vendorRegDocuments).values({ registrationId: regId, name, storageKey: key, fileName: input.fileName, mimeType: input.mimeType, sizeBytes: input.up.size, sha256: input.up.sha256, addedById: me.id }),
+      );
+    }
     await audit(me.id, "VENDOR_REG_DOC_ADDED", "client", clientId, { registrationId: regId, title: reg!.title, document: name });
     revalidatePath(`/clients/${clientId}`);
     return { ok: `Added ${name}.` };
@@ -180,6 +167,7 @@ export async function removeVendorDocument(clientId: number, regId: number, docI
         .delete(schema.vendorRegDocuments)
         .where(and(eq(schema.vendorRegDocuments.id, docId), eq(schema.vendorRegDocuments.registrationId, regId)))
         .returning();
+      if (doc?.storageKey) await deleteFile(doc.storageKey);
       if (doc) await audit(me.id, "VENDOR_REG_DOC_REMOVED", "client", clientId, { registrationId: regId, title: reg!.title, document: doc.name });
       ok = true;
     }
@@ -194,7 +182,9 @@ export async function deleteVendorRegistration(clientId: number, regId: number) 
   try {
     const { reg, manage } = await load(me, clientId, regId);
     if (manage) {
+      const files = await db.select({ key: schema.vendorRegDocuments.storageKey }).from(schema.vendorRegDocuments).where(eq(schema.vendorRegDocuments.registrationId, regId));
       await db.delete(schema.vendorRegistrations).where(eq(schema.vendorRegistrations.id, regId));
+      for (const f of files) if (f.key) await deleteFile(f.key);
       await audit(me.id, "VENDOR_REG_DELETED", "client", clientId, { registrationId: regId, title: reg!.title, status: reg!.status });
       ok = true;
     }
