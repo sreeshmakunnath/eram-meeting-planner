@@ -25,10 +25,14 @@ export const storagePrefix = () => (process.env.S3_PREFIX || (process.env.NODE_E
 export const isLegacyKey = (key: string) => !key.startsWith(`${storagePrefix()}/`);
 
 let client: S3Client | null = null;
+let clientFor = "";
 function s3() {
-  if (!client) {
-    const { S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY } = process.env;
+  const { S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY } = process.env;
+  // Rebuilt when the settings change (the dev server reloads .env without restarting).
+  const settings = [S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, process.env.S3_FORCE_PATH_STYLE].join("\n");
+  if (!client || clientFor !== settings) {
     if (!S3_ACCESS_KEY_ID || !S3_SECRET_ACCESS_KEY) throw new Error("File storage isn't set up: S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are missing.");
+    clientFor = settings;
     client = new S3Client({
       endpoint: S3_ENDPOINT || undefined,
       region: S3_REGION || "us-east-1",
