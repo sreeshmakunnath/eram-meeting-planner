@@ -2,7 +2,7 @@
 // bids the viewer can see on it (open pipeline and won), grouped by business unit, sector, territory and phase.
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { bidVisibleTo, clientVisibleTo } from "./access";
+import { clientVisibleTo, reportBidsVisibleTo } from "./access";
 import type { SessionUser } from "./auth";
 import { OPEN_BID_STAGES } from "./bids";
 import { lastActivitySql } from "./client-tags";
@@ -27,7 +27,7 @@ export async function clientOverview(viewer: SessionUser) {
       lost: sql<number>`count(*) filter (where ${b.stage} = 'LOST')`.as("lost"),
     })
     .from(b)
-    .where(bidVisibleTo(viewer))
+    .where(reportBidsVisibleTo(viewer))
     .groupBy(b.clientId)
     .as("client_bids");
   const rows = await db

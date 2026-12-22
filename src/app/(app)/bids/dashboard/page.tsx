@@ -137,7 +137,8 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
   const superAdmin = isSuperAdmin(me);
   const withConfidential = superAdmin && sp.confidential === "1";
   const [all, [conf]] = await Promise.all([
-    superAdmin ? dashboardBids(me, { withoutConfidential: !withConfidential, buId: scoped?.buIds[0] }) : dashboardBids(viewer),
+    // Confidential bids never count for anyone else (not even their creator); Super Admins can switch them in
+    superAdmin ? dashboardBids(me, { withoutConfidential: !withConfidential, buId: scoped?.buIds[0] }) : dashboardBids(viewer, { withoutConfidential: true }),
     superAdmin
       ? db.select({ n: count() }).from(schema.bids).where(and(eq(schema.bids.confidential, true), scoped ? eq(schema.bids.businessUnitId, scoped.buIds[0]) : undefined))
       : Promise.resolve([{ n: 0 }]),

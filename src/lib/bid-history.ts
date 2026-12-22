@@ -1,5 +1,5 @@
 import { inArray, ne, and } from "drizzle-orm";
-import { bidVisibleTo } from "@/lib/access";
+import { reportBidsVisibleTo } from "@/lib/access";
 import type { SessionUser } from "@/lib/auth";
 import { db, schema } from "@/db";
 import type { Bid } from "@/db/schema";
@@ -21,7 +21,7 @@ export async function bidHistory(viewer: SessionUser, bid: Pick<Bid, "id" | "cli
   const closed = await db
     .select({ stage: b.stage, clientId: b.clientId, bidType: b.bidType, sector: b.sector, businessUnitId: b.businessUnitId })
     .from(b)
-    .where(and(inArray(b.stage, ["WON", "LOST"]), ne(b.id, bid.id), bidVisibleTo(viewer)));
+    .where(and(inArray(b.stage, ["WON", "LOST"]), ne(b.id, bid.id), reportBidsVisibleTo(viewer)));
   const sector = bid.sector?.toLowerCase();
   const tiers: [string, (r: (typeof closed)[number]) => boolean][] = [
     ["same client and bid type", (r) => r.clientId === bid.clientId && r.bidType === bid.bidType],

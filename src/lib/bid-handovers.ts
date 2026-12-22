@@ -2,7 +2,7 @@
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
-import { bidVisibleTo } from "@/lib/access";
+import { bidVisibleTo, reportBidsVisibleTo } from "@/lib/access";
 import { isAdmin, isSuperAdmin, type SessionUser } from "@/lib/auth";
 import { clientNameMatches } from "@/lib/client-names";
 import { sendMail } from "@/lib/mail";
@@ -164,7 +164,7 @@ export async function creditReport(me: SessionUser) {
     .from(b)
     .innerJoin(schema.users, eq(schema.users.id, b.originatedById))
     .leftJoin(origin, eq(origin.id, b.originBuId))
-    .where(bidVisibleTo(me))
+    .where(reportBidsVisibleTo(me))
     .groupBy(b.originatedById, schema.users.fullName, origin.name)
     .orderBy(asc(schema.users.fullName));
   // Only people with handover activity: everyone else is simply working their own unit's bids

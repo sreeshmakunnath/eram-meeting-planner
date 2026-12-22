@@ -1,7 +1,7 @@
 // Figures for the Admin bids dashboard. Every bid read goes through bidVisibleTo (the business-unit rule).
 import { and, eq, exists, gte, inArray, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { bidVisibleTo } from "@/lib/access";
+import { bidVisibleTo, reportBidsVisibleTo } from "@/lib/access";
 import type { SessionUser } from "@/lib/auth";
 import { BAND_MIDPOINT, BID_STAGE_GROUPS, isOpenStage, OPEN_BID_STAGES, PROBABILITY_BANDS, weighted, type BidStage, type ProbabilityBand } from "@/lib/bids";
 
@@ -225,7 +225,8 @@ export async function bidMix(viewer: SessionUser, since: string, mineOf?: number
       value: sql<number>`coalesce(sum(${b.bidValue}), 0)::float`,
     })
     .from(b)
-    .where(and(bidVisibleTo(viewer), mineOf ? myBids(mineOf) : undefined, or(inArray(b.stage, OPEN_BID_STAGES), gte(b.issueDate, since))))
+    // My work keeps the person's own confidential bids; the overviews never count confidential ones
+    .where(and(mineOf ? and(bidVisibleTo(viewer), myBids(mineOf)) : reportBidsVisibleTo(viewer), or(inArray(b.stage, OPEN_BID_STAGES), gte(b.issueDate, since))))
     .groupBy(b.stage, b.probabilityBand);
   const open = rows.filter((r) => isOpenStage(r.stage));
   return {

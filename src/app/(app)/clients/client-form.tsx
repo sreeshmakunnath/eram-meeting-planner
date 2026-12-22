@@ -9,14 +9,14 @@ import { Field, labelize } from "@/components/ui";
 import type { Client } from "@/db/schema";
 import { saveClient } from "@/lib/actions/clients";
 import { UnitOwnerFields } from "./unit-owner-fields";
-import { allowedBuIds } from "@/lib/access";
+import { allowedBuIds, bidVisibleTo } from "@/lib/access";
 import { isAdmin, type SessionUser } from "@/lib/auth";
 import { activeBusinessUnits, activeGroups, activeUsers, territoryOptions, BD_STAGE_HINTS, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, INDUSTRIES } from "@/lib/queries";
 import { CountrySelect } from "@/components/country-select";
 
 /** `limited`: the editor can fill in details but not change the account owner or business unit. */
 export async function ClientForm({ me, client, limited = false }: { me: SessionUser; client?: Client; limited?: boolean }) {
-  const [users, groups, allBus, counts, territories] = await Promise.all([activeUsers(), activeGroups(), activeBusinessUnits(), client ? moveCounts(client.id) : undefined, territoryOptions(me)]);
+  const [users, groups, allBus, counts, territories] = await Promise.all([activeUsers(), activeGroups(), activeBusinessUnits(), client ? moveCounts(me, client.id) : undefined, territoryOptions(me)]);
   // A client can be put only in one of the person's own units, and moved only out of one of them.
   const allowed = allowedBuIds(me, allBus.map((b) => b.id));
   const bus = allBus.filter((b) => allowed.includes(b.id));
@@ -142,10 +142,11 @@ export async function ClientForm({ me, client, limited = false }: { me: SessionU
 }
 
 /** What moves with the client to another unit, for the warning before the move. */
-async function moveCounts(clientId: number): Promise<ClientMoveCounts> {
+async function moveCounts(me: SessionUser, clientId: number): Promise<ClientMoveCounts> {
+  // Only bids the person may see are counted (confidential ones stay hidden)
   const [bids, openBids, vendorRegs, contacts, meetings, projects, tasks] = await Promise.all([
-    db.$count(schema.bids, eq(schema.bids.clientId, clientId)),
-    db.$count(schema.bids, and(eq(schema.bids.clientId, clientId), inArray(schema.bids.stage, OPEN_BID_STAGES))),
+    db.$count(schema.bids, and(eq(schema.bids.clientId, clientId), bidVisibleTo(me))),
+    db.$count(schema.bids, and(eq(schema.bids.clientId, clientId), inArray(schema.bids.stage, OPEN_BID_STAGES), bidVisibleTo(me))),
     db.$count(schema.vendorRegistrations, eq(schema.vendorRegistrations.clientId, clientId)),
     db.$count(schema.clientContacts, and(eq(schema.clientContacts.clientId, clientId), isNull(schema.clientContacts.deletedAt))),
     db.$count(schema.meetings, eq(schema.meetings.clientId, clientId)),

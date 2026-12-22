@@ -4,7 +4,7 @@
 // client, bid, meeting, task and log rules), so a profile never shows a bid or client the viewer can't see.
 import { and, asc, desc, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { bidVisibleTo, clientVisibleTo, teamOf, userInMyBus } from "./access";
+import { bidVisibleTo, clientVisibleTo, reportBidsVisibleTo, teamOf, userInMyBus } from "./access";
 import { isAdmin, isSuperAdmin, type SessionUser } from "./auth";
 import { ACTIVE_BID_STAGES, OPEN_BID_STAGES } from "./bids";
 import { listLogs, logVisibleTo } from "./daily-log";
@@ -163,7 +163,7 @@ export async function peopleReport(me: SessionUser, f: { q?: string; bu?: string
         count(*) filter (where ${schema.bids.stage} = 'WON' and ${schema.bids.closedAt} >= ${from} and ${schema.bids.closedAt} < ${to})::int as won,
         coalesce(sum(${schema.bids.bidValue}) filter (where ${schema.bids.stage} = 'WON' and ${schema.bids.closedAt} >= ${from} and ${schema.bids.closedAt} < ${to}), 0)::float as won_value,
         count(*) filter (where ${inArray(schema.bids.stage, ACTIVE_BID_STAGES)} and ${schema.bids.updatedAt} < now() - interval '${sql.raw(String(STALE_BID_DAYS))} days')::int as stale
-      from ${schema.bids} where ${schema.bids.ownerId} in (${ids}) and ${bidVisibleTo(me) ?? sql`true`} group by 1`),
+      from ${schema.bids} where ${schema.bids.ownerId} in (${ids}) and ${reportBidsVisibleTo(me)} group by 1`),
     db.execute(sql`select p.user_id, count(distinct ${schema.meetings.id})::int as n,
         count(distinct ${schema.meetings.id}) filter (where ${schema.meetings.status} = 'COMPLETED')::int as held
       from ${schema.meetings}
@@ -297,7 +297,7 @@ export function personClients(me: SessionUser, userId: number) {
       unit: schema.businessUnits.name,
       owned: sql<boolean>`${c.accountOwnerId} = ${userId}`,
       // Only bids the viewer may see (confidential ones stay out for everyone else)
-      openBids: sql<number>`(select count(*) from ${schema.bids} where ${schema.bids.clientId} = ${c.id} and ${inArray(schema.bids.stage, OPEN_BID_STAGES)} and ${bidVisibleTo(me) ?? sql`true`})`.mapWith(Number),
+      openBids: sql<number>`(select count(*) from ${schema.bids} where ${schema.bids.clientId} = ${c.id} and ${inArray(schema.bids.stage, OPEN_BID_STAGES)} and ${reportBidsVisibleTo(me)})`.mapWith(Number),
       lastMeeting: sql<string | null>`(select max(m.start_at) from meetings m where m.client_id = ${c.id} and m.status = 'COMPLETED')`,
       createdAt: c.createdAt,
     })
@@ -329,7 +329,8 @@ export function personBids(me: SessionUser, userId: number) {
     .from(b)
     .innerJoin(schema.clients, eq(b.clientId, schema.clients.id))
     .innerJoin(schema.businessUnits, eq(b.businessUnitId, schema.businessUnits.id))
-    .where(and(or(eq(b.ownerId, userId), onTeam, eq(b.originatedById, userId)), bidVisibleTo(me)))
+    // A profile is a report: confidential bids only on the person's own profile
+    .where(and(or(eq(b.ownerId, userId), onTeam, eq(b.originatedById, userId)), me.id === userId ? bidVisibleTo(me) : reportBidsVisibleTo(me)))
     .orderBy(sql`case when ${inArray(b.stage, OPEN_BID_STAGES)} then 0 else 1 end`, asc(b.closingDate));
 }
 

@@ -232,6 +232,14 @@ export function bidVisibleTo(me: SessionUser): SQL | undefined {
   )!;
 }
 
+/**
+ * Bids that count in summaries, reports and dashboards: those the viewer may see, never confidential ones (for
+ * Super Admins too; the Bids dashboard has their switch, and a person's own My work keeps their own).
+ */
+export function reportBidsVisibleTo(me: SessionUser): SQL {
+  return and(bidVisibleTo(me), eq(schema.bids.confidential, false))!;
+}
+
 /** The everyday rule above, for bids that aren't confidential. */
 function normalBidVisibleTo(me: SessionUser): SQL {
   const b = schema.bids;
