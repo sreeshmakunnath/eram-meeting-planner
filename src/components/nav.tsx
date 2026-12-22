@@ -127,6 +127,7 @@ export function Sidebar({
                 ? [
                     { href: "/admin/masters", label: "Branches & BUs" },
                     { href: "/admin/audit", label: "Audit log" },
+                    { href: "/admin/storage", label: "File storage" },
                   ]
                 : []),
             ],

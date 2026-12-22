@@ -7,7 +7,7 @@
 // Keys made before the move to S3 (no S3_PREFIX/ at the front) are still read from Vercel Blob until the one-time
 // copy (scripts/migrate-blob-to-s3.ts) has moved them.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { CopyObjectCommand, DeleteObjectCommand, DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
@@ -169,6 +169,48 @@ export async function deleteFolder(prefix: string) {
   }
 }
 
+type ListedFile = { key: string; size: number; modified: Date };
+
+/** Every file under a key prefix (e.g. "prod/"), with its size and last change. For scripts. */
+export async function listFiles(prefix: string): Promise<ListedFile[]> {
+  if (!usesS3()) return listLocalFiles(prefix);
+  const out: ListedFile[] = [];
+  let token: string | undefined;
+  do {
+    const page = await s3().send(new ListObjectsV2Command({ Bucket: bucket(), Prefix: prefix, ContinuationToken: token }));
+    for (const o of page.Contents ?? []) out.push({ key: o.Key!, size: o.Size ?? 0, modified: o.LastModified ?? new Date(0) });
+    token = page.IsTruncated ? page.NextContinuationToken : undefined;
+  } while (token);
+  return out;
+}
+
+/** Every file under a key prefix on local disk (.data/files), whatever storage is configured. For scripts. */
+export async function listLocalFiles(prefix: string): Promise<ListedFile[]> {
+  const out: ListedFile[] = [];
+  const walk = async (dir: string): Promise<void> => {
+    let names: string[];
+    try {
+      names = await readdir(path.join(LOCAL_ROOT, dir));
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      const rel = dir ? `${dir}/${n}` : n;
+      const st = await stat(path.join(LOCAL_ROOT, rel));
+      if (st.isDirectory()) await walk(rel);
+      else if (rel.startsWith(prefix)) out.push({ key: rel, size: st.size, modified: st.mtime });
+    }
+  };
+  await walk(prefix.includes("/") ? prefix.slice(0, prefix.lastIndexOf("/")) : "");
+  return out;
+}
+
+/** Reads a file from local disk (.data/files), whatever storage is configured. For scripts. */
+export async function readLocalFile(key: string) {
+  if (!KEY_RE.test(key) || key.includes("..")) throw new Error("Bad file key");
+  return new Uint8Array(await readFile(path.join(LOCAL_ROOT, key)));
+}
+
 // ---------- browser uploads ----------
 
 const UPLOAD_MINUTES = 10;
@@ -248,3 +290,48 @@ export async function fileResponse(key: string, opts: { fileName: string; mimeTy
 }
 
 export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
+
+// ---------- setup check ----------
+
+/** Where files go, without secrets: for the storage check page. */
+export const storageSummary = () => ({
+  kind: usesS3() ? ("bucket" as const) : ("local disk" as const),
+  bucket: process.env.S3_BUCKET ?? null,
+  endpoint: process.env.S3_ENDPOINT ? new URL(process.env.S3_ENDPOINT).host : null,
+  prefix: storagePrefix(),
+  blobForOldFiles: usesBlob(),
+});
+
+/** Writes a small file, reads it back, makes a download link and deletes the file: each step's result. */
+export async function storageCheck() {
+  const steps: { step: string; ok: boolean; detail?: string }[] = [];
+  const key = `${storagePrefix()}/system/storage-check/${randomName()}.txt`;
+  const body = new TextEncoder().encode(`storage check ${new Date().toISOString()}`);
+  const run = async (step: string, fn: () => Promise<string | void>) => {
+    try {
+      const detail = await fn();
+      steps.push({ step, ok: true, detail: detail || undefined });
+      return true;
+    } catch (e) {
+      steps.push({ step, ok: false, detail: (e as Error).message?.slice(0, 300) || String(e) });
+      return false;
+    }
+  };
+  if (!(await run("Write a test file", () => putFile(key, body, "text/plain")))) return steps;
+  await run("Read it back", async () => {
+    const back = await readFileBytes(key);
+    if (!back || sha256(back) !== sha256(body)) throw new Error("The file read back differently (or not at all).");
+  });
+  if (usesS3())
+    await run("Make a download link and open it", async () => {
+      const url = await getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket(), Key: key }), { expiresIn: 60 });
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`The link returned HTTP ${res.status}.`);
+    });
+  await run("Delete it", async () => {
+    if (usesS3()) await s3().send(new DeleteObjectCommand({ Bucket: bucket(), Key: key }));
+    else await rm(localPath(key));
+    if (await readFileBytes(key)) throw new Error("The file is still there after deleting.");
+  });
+  return steps;
+}
