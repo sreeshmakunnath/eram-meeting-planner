@@ -141,3 +141,47 @@ export function unitYearFigures(annual: number, months: (number | null)[], done:
 export const pctText = (p: number | null | undefined) => (p == null ? "—" : `${p >= 100 ? Math.round(p) : p.toFixed(1)}%`);
 /** Green from 100%, amber from 80%, red below. */
 export const pctTone = (p: number | null | undefined) => (p == null ? "gray" : p >= 100 ? "green" : p >= 80 ? "amber" : "red") as "gray" | "green" | "amber" | "red";
+
+export type UnitRow = { buId: number; name: string; sharePct: number; months: (number | null)[] } & ReturnType<typeof unitYearFigures>;
+export type GroupRow = { id: number; name: string; units: UnitRow[]; months: number[]; missingLast: number } & ReturnType<typeof unitYearFigures>;
+
+/**
+ * Everything the analysis page and its Excel export show: each group with its units' figures, the totals, and
+ * the revenue of units that have no target that year (kept apart, so it doesn't inflate anyone's achievement).
+ */
+export async function revenueAnalysis(year: number, groupId?: number | null) {
+  const done = monthsDone(year);
+  const groups = (await targetGroups(year)).filter((g) => !groupId || g.id === groupId);
+  const inGroups = groups.flatMap((g) => g.units.map((u) => u.buId));
+  const revenue = await revenueByUnit(inGroups, year);
+  const sumMonths = (rows: { months: (number | null)[] }[]) => Array.from({ length: 12 }, (_, i) => rows.reduce((a, r) => a + (r.months[i] ?? 0), 0));
+
+  const rows: GroupRow[] = groups.map((g) => {
+    const units: UnitRow[] = g.units.map((u) => {
+      const months = revenue.get(u.buId)!;
+      return { buId: u.buId, name: u.name, sharePct: u.sharePct, months, ...unitYearFigures(u.annual, months, done) };
+    });
+    const months = sumMonths(units);
+    const figures = unitYearFigures(g.targetUsd, months, done);
+    return { id: g.id, name: g.name, units, months, ...figures, missing: units.reduce((a, u) => a + u.missing, 0), missingLast: done ? units.filter((u) => u.months[done - 1] == null).length : 0 };
+  });
+  const months = sumMonths(rows);
+  const total = { ...unitYearFigures(rows.reduce((a, g) => a + g.annual, 0), months, done), months };
+
+  // Revenue entered by active units that have no target this year (only when looking at all groups).
+  let untargeted: { buId: number; name: string; revenue: number }[] = [];
+  if (!groupId) {
+    const r = schema.unitRevenue;
+    const bu = schema.businessUnits;
+    const all = await db.select({ buId: r.businessUnitId, name: bu.name, usd: r.revenueUsd }).from(r).innerJoin(bu, eq(bu.id, r.businessUnitId)).where(eq(r.year, year));
+    const map = new Map<number, { buId: number; name: string; revenue: number }>();
+    for (const x of all) {
+      if (inGroups.includes(x.buId)) continue;
+      const e = map.get(x.buId) ?? { buId: x.buId, name: x.name, revenue: 0 };
+      e.revenue += x.usd;
+      map.set(x.buId, e);
+    }
+    untargeted = [...map.values()].sort((a, b) => b.revenue - a.revenue);
+  }
+  return { year, done, groups: rows, total, untargeted };
+}

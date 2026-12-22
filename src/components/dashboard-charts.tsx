@@ -401,3 +401,58 @@ export function HeatTable({
     </div>
   );
 }
+
+/**
+ * Revenue against target, one column per month: revenue as a bar, the month's target as a dashed tick across
+ * it. Months not yet over are muted. Each column's values are in its tooltip and in the table under the chart.
+ */
+export function TargetColumns({
+  points,
+  format,
+}: {
+  points: { key: string; label: string; revenue: number | null; target: number; muted?: boolean }[];
+  format: (n: number) => string;
+}) {
+  const max = Math.max(1, ...points.map((p) => Math.max(p.revenue ?? 0, p.target)));
+  return (
+    <div>
+      <div className="mb-2 flex flex-wrap gap-4 text-xs text-slate-600">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-3 w-3 rounded-sm" style={{ background: SERIES }} aria-hidden />
+          Revenue
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block w-4 border-t-2 border-dashed border-slate-700" aria-hidden />
+          Monthly target
+        </span>
+      </div>
+      <div className="relative flex h-44 items-end gap-2 border-b border-slate-300 pt-5">
+        {points.map((p) => {
+          const hit = p.revenue != null && p.target > 0 ? Math.round((p.revenue / p.target) * 100) : null;
+          return (
+            <div key={p.key} tabIndex={0} className="group relative flex h-full flex-1 items-end justify-center outline-none focus-visible:bg-brand-50">
+              <Tip>
+                {p.label}: {p.revenue == null ? "not entered" : format(p.revenue)} · target {format(p.target)}
+                {hit != null ? ` · ${hit}%` : ""}
+              </Tip>
+              {p.revenue != null && p.revenue > 0 && (
+                <div className="relative w-full max-w-[36px]" style={{ height: `${(p.revenue / max) * 100}%` }}>
+                  <span className="absolute bottom-full left-1/2 mb-0.5 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold text-slate-600">{format(p.revenue)}</span>
+                  <div className="h-full w-full rounded-t-[4px] transition-opacity group-hover:opacity-80" style={{ background: p.muted ? "#b8c4d4" : SERIES }} />
+                </div>
+              )}
+              {p.target > 0 && <div className="pointer-events-none absolute left-0 right-0 border-t-2 border-dashed border-slate-700" style={{ bottom: `${(p.target / max) * 100}%` }} aria-hidden />}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex gap-2">
+        {points.map((p) => (
+          <div key={p.key} className={`flex-1 pt-1.5 text-center text-[11px] ${p.muted ? "italic text-slate-400" : "text-slate-500"}`}>
+            {p.label}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
