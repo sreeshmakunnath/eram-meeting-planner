@@ -6,13 +6,14 @@ import { and, count, eq, gt, inArray, lt, or } from "drizzle-orm";
 import { cookies, headers } from "next/headers";
 import { db, schema } from "@/db";
 import { DRAFT_DAYS, VA_SECTIONS, type VaSection } from "./vendor-app-labels";
-import { deleteFolder } from "./storage";
+import { deleteFile, deleteFolder, incomingFolder, storagePrefix } from "./storage";
 
 const a = schema.vendorApplications;
 export const VENDOR_COOKIE = "eram_vendor_app";
 
 /** Where an application's uploads go; the upload route and the attach action accept only keys inside it. */
-export const uploadFolder = (appId: number) => `vendor-apps/${appId}`;
+/** The incoming folder an application's uploads wait in until attached. Before the move to S3 this was also where files stayed. */
+export const vendorUploadScope = (appId: number) => `vendor-apps/a${appId}`;
 
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 
@@ -144,8 +145,13 @@ export async function purgeExpiredDrafts() {
       .limit(20);
     if (!old.length) return;
     const ids = old.map((o) => o.id);
+    const files = await db.select({ appId: schema.vendorAppDocuments.applicationId, key: schema.vendorAppDocuments.storageKey }).from(schema.vendorAppDocuments).where(inArray(schema.vendorAppDocuments.applicationId, ids));
     const gone = await db.delete(a).where(and(inArray(a.id, ids), eq(a.status, "DRAFT"))).returning({ id: a.id });
-    for (const g of gone) await deleteFolder(uploadFolder(g.id));
+    for (const g of gone) {
+      for (const f of files) if (f.appId === g.id) await deleteFile(f.key);
+      await deleteFolder(`${storagePrefix()}/${incomingFolder(vendorUploadScope(g.id))}`);
+      await deleteFolder(`vendor-apps/${g.id}`); // files uploaded before the move to S3
+    }
   } catch (e) {
     console.error("draft clean-up failed", e);
   }

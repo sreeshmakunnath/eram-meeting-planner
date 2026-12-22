@@ -330,6 +330,13 @@
       "when": 1797919834660,
       "tag": "0046_bid_confidential",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797927500781,
+      "tag": "0047_storage_folders",
+      "breakpoints": true
     }
   ]
 }

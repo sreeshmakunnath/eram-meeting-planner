@@ -6,7 +6,6 @@ import { db, schema } from "@/db";
 import { createApprovalDraft } from "@/lib/actions/approvals";
 import { loadApprovalDoc, ownsApprovalDoc } from "@/lib/approvals";
 import { isSuperAdmin, requireUser } from "@/lib/auth";
-import { blobMode } from "@/lib/storage";
 import { PdfUpload } from "../pdf-upload";
 
 export const dynamic = "force-dynamic";
@@ -59,7 +58,7 @@ export default async function NewApprovalPage(props: { searchParams: Promise<{ f
           ) : (
             <input type="hidden" name="businessUnitId" value={units[0].id} />
           )}
-          <PdfUpload userId={me.id} blob={blobMode()} />
+          <PdfUpload />
           <div className="flex justify-end gap-2">
             <Link href="/approvals" className="btn-secondary">
               Cancel

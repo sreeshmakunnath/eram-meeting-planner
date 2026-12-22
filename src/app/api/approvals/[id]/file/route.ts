@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth";
 import { canSeeApprovalDoc, loadApprovalDoc } from "@/lib/approvals";
 import { docApprovalsEnabled } from "@/lib/features";
 import { authOptions, type SessionUser } from "@/lib/auth";
-import { readFileBytes } from "@/lib/storage";
+import { fileResponse } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -23,17 +23,8 @@ export async function GET(req: Request, ctx: RouteContext<"/api/approvals/[id]/f
   const v = url.searchParams.get("v");
   const key = v === "original" ? doc.fileKey : v === "signed" ? doc.signedKey : (doc.signedKey ?? doc.fileKey);
   if (!key) return new Response("Not found", { status: 404 });
-  const bytes = await readFileBytes(key);
-  if (!bytes) return new Response("File missing", { status: 404 });
-
   const base = doc.fileName.replace(/\.pdf$/i, "").replace(/[^\w .()-]+/g, "_") || "document";
   const name = key === doc.signedKey ? `${base} (signed).pdf` : `${base}.pdf`;
-  return new Response(Buffer.from(bytes), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `${url.searchParams.get("download") ? "attachment" : "inline"}; filename="${name}"`,
-      "Cache-Control": "private, no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  // Streamed through the app: the PDF viewer fetches this itself.
+  return fileResponse(key, { fileName: name, mimeType: "application/pdf", inline: !url.searchParams.get("download"), via: "stream" });
 }

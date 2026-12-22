@@ -14,7 +14,9 @@ import { isCountry, isCurrency } from "@/lib/countries";
 import { FormError, int, ints, str, toFormError } from "@/lib/form";
 import { notify } from "@/lib/notifications";
 import { encryptSecret, fingerprintSecret } from "@/lib/secrets";
-import { deleteFile, readFileBytes, sha256 } from "@/lib/storage";
+import { deleteFile } from "@/lib/storage";
+import { vendorAppDocKey } from "@/lib/storage-paths";
+import { fileAway, takeUpload } from "@/lib/upload-request";
 import { unitAdmins } from "@/lib/vendor-app-access";
 import { CERTIFICATIONS, DECLARATIONS, DECLARATIONS_VERSION, EMPLOYEE_BANDS, LEGAL_FORMS, MAX_DOCS_PER_APPLICATION, MAX_UPLOAD_BYTES, UPLOAD_TYPES, sectionLabel, type VaSection } from "@/lib/vendor-app-labels";
 import { mailResumeLink, mailUnitNewApplication, mailVendorAcknowledgement } from "@/lib/vendor-app-mail";
@@ -27,7 +29,7 @@ import {
   recentStarts,
   setVendorCookie,
   tokenExpiry,
-  uploadFolder,
+  vendorUploadScope,
   VENDOR_COOKIE,
   vendorKey,
   turnstileProblem,
@@ -354,16 +356,10 @@ export async function attachVendorDocument(_: ActionState, fd: FormData): Promis
     const spec = (await docsFor(app)).find((d) => d.docTypeCode === docType);
     if (!spec || !docTypeOpen(app, docType)) throw new FormError("This document can't be added now.");
 
-    const key = str(fd, "fileKey");
-    const m = key?.match(new RegExp(`^${uploadFolder(app.id)}/[a-f0-9]{32}\\.(pdf|jpg|png)$`));
-    if (!key || !m) throw new FormError("Choose the file first.");
-    const [used] = await db.select({ id: docs.id }).from(docs).where(eq(docs.storageKey, key));
-    if (used) throw new FormError("That file is already attached.");
-    const bytes = await readFileBytes(key);
-    if (!bytes) throw new FormError("The upload didn't arrive. Please choose the file again.");
-    if (bytes.length > MAX_UPLOAD_BYTES || sniffType(bytes) !== m[1]) {
-      await deleteFile(key);
-      throw new FormError(bytes.length > MAX_UPLOAD_BYTES ? "That file is larger than 10 MB." : "Upload a PDF, JPG or PNG file.");
+    const up = await takeUpload(str(fd, "fileKey"), vendorUploadScope(app.id), ["pdf", "jpg", "png"], () => "PDF, JPG or PNG");
+    if (up.size > MAX_UPLOAD_BYTES || sniffType(up.bytes) !== up.ext) {
+      await deleteFile(up.key);
+      throw new FormError(up.size > MAX_UPLOAD_BYTES ? "That file is larger than 10 MB." : "Upload a PDF, JPG or PNG file.");
     }
     const [{ n }] = await db.select({ n: count() }).from(docs).where(eq(docs.applicationId, app.id));
     if (n >= MAX_DOCS_PER_APPLICATION) throw new FormError("This application has reached the maximum number of files.");
@@ -377,22 +373,26 @@ export async function attachVendorDocument(_: ActionState, fd: FormData): Promis
           .select()
           .from(docs)
           .where(and(eq(docs.applicationId, app.id), eq(docs.docTypeCode, docType), isNull(docs.supersededById)));
-    const [row] = await db
-      .insert(docs)
-      .values({
-        applicationId: app.id,
-        requirementId: spec.requirementId,
-        docTypeCode: docType,
-        label: spec.label,
-        storageKey: key,
-        originalName: cleanFileName(str(fd, "fileName")),
-        mimeType: UPLOAD_TYPES[m[1]].mime,
-        sizeBytes: bytes.length,
-        sha256: sha256(bytes),
-        issuedOn,
-        expiresOn,
-      })
-      .returning({ id: docs.id });
+    const originalName = cleanFileName(str(fd, "fileName"));
+    const key = await vendorAppDocKey(app.id, originalName, up.ext);
+    const [row] = await fileAway(up.key, key, () =>
+      db
+        .insert(docs)
+        .values({
+          applicationId: app.id,
+          requirementId: spec.requirementId,
+          docTypeCode: docType,
+          label: spec.label,
+          storageKey: key,
+          originalName,
+          mimeType: UPLOAD_TYPES[up.ext].mime,
+          sizeBytes: up.size,
+          sha256: up.sha256,
+          issuedOn,
+          expiresOn,
+        })
+        .returning({ id: docs.id }),
+    );
     for (const old of replaced) {
       if (app.status === "DRAFT") {
         // Nobody at ERAM has seen a draft's files: just drop the old one.

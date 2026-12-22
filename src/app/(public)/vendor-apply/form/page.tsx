@@ -17,7 +17,6 @@ import {
   submitVendorApplication,
 } from "@/lib/actions/vendor-apply";
 import { COUNTRIES, CURRENCIES, countryName } from "@/lib/countries";
-import { blobMode } from "@/lib/storage";
 import {
   CERTIFICATIONS,
   DECLARATIONS,
@@ -29,7 +28,7 @@ import {
   sectionLabel,
   type VaSection,
 } from "@/lib/vendor-app-labels";
-import { currentVendorApp, editableSections, turnstileSiteKey, uploadFolder, vendorHelpEmail } from "@/lib/vendor-app-public";
+import { currentVendorApp, editableSections, turnstileSiteKey, vendorHelpEmail } from "@/lib/vendor-app-public";
 import { existsInUnit } from "@/lib/vendor-app-duplicates";
 import { resolveDocs, unitCategories } from "@/lib/vendor-app-requirements";
 import { isExpired, type VendorAppPayload } from "@/lib/vendor-app-validate";
@@ -416,7 +415,6 @@ async function DocumentsStep({ app }: { app: App }) {
   const openType = (code: string) => app.status === "DRAFT" || (!!req && (req.sections.includes("documents") || req.docTypes.includes(code)));
   const since = req ? new Date(req.requestedAt) : null;
   const removable = (createdAt: Date) => app.status === "DRAFT" || (!!since && createdAt > since);
-  const blob = blobMode();
 
   const requiredDocs = needed.filter((d) => d.required);
   const hasValid = (code: string) => files.some((f) => f.docTypeCode === code && !isExpired(f.expiresOn));
@@ -477,7 +475,7 @@ async function DocumentsStep({ app }: { app: App }) {
                     </ul>
                   )}
                   {openType(d.docTypeCode) && (
-                    <DocUpload action={attachVendorDocument} docType={d.docTypeCode} hasExpiry={d.hasExpiry} folder={uploadFolder(app.id)} blob={blob} replace={!d.multiple && mine.length > 0} />
+                    <DocUpload action={attachVendorDocument} docType={d.docTypeCode} hasExpiry={d.hasExpiry} replace={!d.multiple && mine.length > 0} />
                   )}
                 </div>
               </div>

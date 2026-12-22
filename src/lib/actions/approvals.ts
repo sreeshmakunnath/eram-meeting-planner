@@ -1,6 +1,6 @@
 "use server";
 // Document approvals. Only actions are exported from this file (every export is callable from the browser).
-import { and, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { PDFDocument } from "pdf-lib";
@@ -25,21 +25,20 @@ import { assertDocApprovals } from "@/lib/features";
 import { isSuperAdmin, requireUser, type SessionUser } from "@/lib/auth";
 import { FormError, int, req, str, toFormError } from "@/lib/form";
 import { verifyPassword } from "@/lib/password";
-import { deleteFile, newKey, putFile, readFileBytes, sha256 } from "@/lib/storage";
+import { approvalUploadScope } from "@/lib/approval-labels";
+import { deleteFile, putFile, readFileBytes, sha256 } from "@/lib/storage";
+import { approvalFileKey, signatureFileKey } from "@/lib/storage-paths";
+import { fileAway, takeUpload } from "@/lib/upload-request";
 
 const d = schema.approvalDocuments;
 const s = schema.approvalSteps;
 const ENTITY = "approval_doc";
 
-/** An uploaded file the person may attach: in their own upload folder and not used by another document. */
+/** An uploaded PDF the person may attach: in their own incoming folder (each upload can be used once). */
 async function claimUpload(me: SessionUser, key: string | null) {
-  if (!key || !new RegExp(`^approvals/u${me.id}/[a-f0-9]{32}\\.pdf$`).test(key)) throw new FormError("Upload the PDF first.");
-  const [used] = await db.select({ id: d.id }).from(d).where(or(eq(d.fileKey, key), eq(d.signedKey, key)));
-  if (used) throw new FormError("That upload is already used. Upload the file again.");
-  const bytes = await readFileBytes(key);
-  if (!bytes) throw new FormError("The upload didn't arrive. Please upload the file again.");
-  const { pageCount } = await inspectPdf(bytes);
-  return { key, size: bytes.length, pageCount, hash: sha256(bytes) };
+  const up = await takeUpload(key, approvalUploadScope(me.id), ["pdf"]);
+  const { pageCount } = await inspectPdf(up.bytes);
+  return { key: up.key, size: up.size, pageCount, hash: up.sha256 };
 }
 
 const cleanName = (n: string | null) => (n ?? "document.pdf").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").slice(0, 200) || "document.pdf";
@@ -74,6 +73,7 @@ export async function createApprovalDraft(_: ActionState, fd: FormData): Promise
     }
 
     const file = await claimUpload(me, str(fd, "fileKey"));
+    const fileName = cleanName(str(fd, "fileName"));
     const [row] = await db
       .insert(d)
       .values({
@@ -82,7 +82,7 @@ export async function createApprovalDraft(_: ActionState, fd: FormData): Promise
         ownerId: me.id,
         businessUnitId: buId,
         fileKey: file.key,
-        fileName: cleanName(str(fd, "fileName")),
+        fileName,
         fileSize: file.size,
         pageCount: file.pageCount,
         originalSha256: file.hash,
@@ -90,6 +90,14 @@ export async function createApprovalDraft(_: ActionState, fd: FormData): Promise
       })
       .returning({ id: d.id });
     id = row.id;
+    // File the PDF under the unit and the uploader's own folder, now that the document has a number.
+    const key = await approvalFileKey({ id, businessUnitId: buId, ownerId: me.id }, "original", fileName);
+    try {
+      await fileAway(file.key, key, () => db.update(d).set({ fileKey: key }).where(eq(d.id, id)));
+    } catch (e) {
+      await db.delete(d).where(eq(d.id, id));
+      throw e;
+    }
     if (copySteps.length) {
       // Keep approvers who are still active; keep a box only if its page still exists.
       const active = await db.select({ id: schema.users.id }).from(schema.users).where(and(inArray(schema.users.id, copySteps.map((x) => x.approverId)), eq(schema.users.status, "ACTIVE")));
@@ -118,13 +126,16 @@ export async function replaceApprovalFile(id: number, _: ActionState, fd: FormDa
     const doc = await loadOwnDraft(me, id);
     const file = await claimUpload(me, str(fd, "fileKey"));
     const fileName = cleanName(str(fd, "fileName"));
-    await db.transaction(async (tx) => {
-      await tx.update(d).set({ fileKey: file.key, fileName, fileSize: file.size, pageCount: file.pageCount, originalSha256: file.hash }).where(eq(d.id, id));
-      await tx
-        .update(s)
-        .set({ page: null, x: null, y: null, width: null, height: null })
-        .where(and(eq(s.documentId, id), gt(s.page, file.pageCount)));
-    });
+    const key = await approvalFileKey(doc, "original", fileName);
+    await fileAway(file.key, key, () =>
+      db.transaction(async (tx) => {
+        await tx.update(d).set({ fileKey: key, fileName, fileSize: file.size, pageCount: file.pageCount, originalSha256: file.hash }).where(eq(d.id, id));
+        await tx
+          .update(s)
+          .set({ page: null, x: null, y: null, width: null, height: null })
+          .where(and(eq(s.documentId, id), gt(s.page, file.pageCount)));
+      }),
+    );
     await deleteFile(doc.fileKey);
     await audit(me.id, "DOC_REPLACED", ENTITY, id, { file: fileName });
   } catch (e) {
@@ -310,7 +321,7 @@ export async function approveApprovalStep(id: number, _: ActionState, fd: FormDa
       }
     }
     const outputSha = sha256(signed);
-    const key = newKey(`approvals/signed/d${id}`, "pdf");
+    const key = await approvalFileKey(doc, "signed", doc.fileName);
     await putFile(key, signed, "application/pdf");
 
     const ok = await db.transaction(async (tx) => {
@@ -420,7 +431,7 @@ export async function saveSignature(_: ActionState, fd: FormData): Promise<Actio
     } catch {
       throw new FormError("That image couldn't be read. Try another one.");
     }
-    const key = newKey(`signatures/u${me.id}`, "png");
+    const key = await signatureFileKey(me.id);
     await putFile(key, bytes, "image/png");
     const [old] = await db.select({ key: schema.users.signatureKey }).from(schema.users).where(eq(schema.users.id, me.id));
     await db.update(schema.users).set({ signatureKey: key }).where(eq(schema.users.id, me.id));

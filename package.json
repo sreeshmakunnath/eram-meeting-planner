@@ -15,6 +15,8 @@
     "postinstall": "node scripts/copy-pdf-worker.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1195.0",
+    "@aws-sdk/s3-request-presigner": "^3.1195.0",
     "@neondatabase/serverless": "^1.0.2",
     "@signpdf/placeholder-pdf-lib": "^4.1.0",
     "@signpdf/signer-p12": "^4.1.0",

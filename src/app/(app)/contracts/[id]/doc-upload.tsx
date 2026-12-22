@@ -1,13 +1,12 @@
 "use client";
-// Uploads a contract document (straight to Vercel Blob, or through the app in local development), then attaches
-// it with its type and name. The server checks the file's content again before accepting it.
-import { upload, uploadPresigned } from "@vercel/blob/client";
+// Uploads a contract document (straight to storage), then attaches it with its type and name. The server checks
+// the file's content again before accepting it.
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import type { ActionState } from "@/components/action-form";
-import { CONTRACT_DOC_KIND_LABEL, CONTRACT_DOC_KINDS, CONTRACT_FILE_TYPES, contractFileExt, contractFolder, MAX_CONTRACT_FILE_BYTES } from "@/lib/contracts";
+import { uploadFile } from "@/components/upload-file";
+import { CONTRACT_DOC_KIND_LABEL, CONTRACT_DOC_KINDS, CONTRACT_FILE_TYPES, contractFileExt, MAX_CONTRACT_FILE_BYTES } from "@/lib/contracts";
 
-const randomName = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 const size = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
 const ACCEPT = ".pdf,.docx,.xlsx,.jpg,.jpeg,.png," + Object.values(CONTRACT_FILE_TYPES).map((t) => t.mime).join(",");
 
@@ -20,16 +19,7 @@ function Submit({ disabled }: { disabled: boolean }) {
   );
 }
 
-export function ContractDocUpload({
-  contractId,
-  action,
-  blob,
-}: {
-  contractId: number;
-  action: (s: ActionState, fd: FormData) => Promise<ActionState>;
-  /** How files reach Vercel Blob: a client token, a presigned URL, or (local development) through the app. */
-  blob: "token" | "oidc" | null;
-}) {
+export function ContractDocUpload({ contractId, action }: { contractId: number; action: (s: ActionState, fd: FormData) => Promise<ActionState> }) {
   const [state, formAction] = useActionState(action, undefined);
   const [file, setFile] = useState<{ key: string; name: string; size: number } | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
@@ -55,25 +45,7 @@ export function ContractDocUpload({
     if (f.size > MAX_CONTRACT_FILE_BYTES) return setError("That file is larger than 25 MB.");
     setBusy(0);
     try {
-      let key: string;
-      if (blob) {
-        const send = blob === "oidc" ? uploadPresigned : upload;
-        const res = await send(`${contractFolder(contractId)}/${randomName()}.${ext}`, f, {
-          access: "private",
-          handleUploadUrl: "/api/contracts/upload",
-          contentType: CONTRACT_FILE_TYPES[ext].mime,
-          onUploadProgress: (p) => setBusy(Math.round(p.percentage)),
-        });
-        key = res.pathname;
-      } else {
-        const fd = new FormData();
-        fd.append("file", f);
-        fd.append("contractId", String(contractId));
-        const res = await fetch("/api/contracts/upload", { method: "POST", body: fd });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || !body.key) throw new Error(body.error || "Upload failed.");
-        key = body.key;
-      }
+      const key = await uploadFile("/api/contracts/upload", f, CONTRACT_FILE_TYPES[ext].mime, { contractId }, setBusy);
       setFile({ key, name: f.name, size: f.size });
     } catch (e) {
       setError((e as Error).message || "Upload failed. Please try again.");

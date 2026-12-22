@@ -16,7 +16,6 @@ import {
 import { APPROVER_COLOURS, DOC_STATUS_LABEL, DOC_STATUS_TONE, formatVerifyCode, STEP_STATUS_LABEL } from "@/lib/approval-labels";
 import { canSeeApprovalDoc, loadApprovalDoc, myPendingStep, ownsApprovalDoc } from "@/lib/approvals";
 import { requireUser } from "@/lib/auth";
-import { blobMode } from "@/lib/storage";
 import { PdfUpload } from "../pdf-upload";
 import { DocViewer } from "./doc-viewer";
 
@@ -182,7 +181,7 @@ export default async function ApprovalDocPage(props: { params: Promise<{ id: str
                 <SubmitButton variant="secondary">Save details</SubmitButton>
               </ActionForm>
               <ActionForm action={replaceApprovalFile.bind(null, id)} className="space-y-3 border-t border-slate-200 pt-3">
-                <PdfUpload userId={me.id} blob={blobMode()} label="Replace the PDF" />
+                <PdfUpload label="Replace the PDF" />
                 <SubmitButton variant="secondary">Replace file</SubmitButton>
               </ActionForm>
               <form action={deleteApprovalDraft.bind(null, id)} className="border-t border-slate-200 pt-3">

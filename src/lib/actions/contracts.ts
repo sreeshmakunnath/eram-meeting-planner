@@ -17,12 +17,14 @@ import {
   CONTRACT_FILE_TYPES,
   CONTRACT_STATUS_LABEL,
   CONTRACT_STATUSES,
-  contractFolder,
+  contractUploadScope,
   PRICE_STRUCTURES,
   type ContractFileExt,
 } from "@/lib/contracts";
 import { FormError, req, str, toFormError } from "@/lib/form";
-import { deleteFile, deleteFolder, readFileBytes, sha256 } from "@/lib/storage";
+import { deleteFile } from "@/lib/storage";
+import { contractDocKey } from "@/lib/storage-paths";
+import { fileAway, takeUpload } from "@/lib/upload-request";
 
 type ContractInsert = typeof schema.contracts.$inferInsert;
 const ENTITY = "contract";
@@ -137,8 +139,9 @@ export async function deleteContract(id: number) {
   try {
     const x = await loadContract(me, id);
     if (x && (await canDeleteContract(me, x))) {
+      const files = await db.select({ key: schema.contractDocuments.storageKey }).from(schema.contractDocuments).where(eq(schema.contractDocuments.contractId, id));
       await db.delete(schema.contracts).where(eq(schema.contracts.id, id));
-      await deleteFolder(contractFolder(id));
+      for (const f of files) await deleteFile(f.key);
       await audit(me.id, "CONTRACT_DELETED", ENTITY, id, { title: x.contract.title, bidId: x.bid.id });
       await audit(me.id, "BID_CONTRACT_DELETED", "bid", x.bid.id, { title: x.bid.title, contract: x.contract.contractNo ?? x.contract.title });
       bidId = x.bid.id;
@@ -150,18 +153,9 @@ export async function deleteContract(id: number) {
   redirect(bidId ? `/contracts?msg=deleted` : `/contracts/${id}?msg=denied`);
 }
 
-/** Does the file's content match its extension? Office files are zip archives; the rest have their own headers. */
-function contentMatches(ext: ContractFileExt, b: Uint8Array) {
-  const head = (sig: number[]) => sig.every((v, i) => b[i] === v);
-  if (ext === "pdf") return head([0x25, 0x50, 0x44, 0x46, 0x2d]);
-  if (ext === "png") return head([0x89, 0x50, 0x4e, 0x47]);
-  if (ext === "jpg") return head([0xff, 0xd8, 0xff]);
-  return head([0x50, 0x4b, 0x03, 0x04]); // docx, xlsx
-}
-
 const cleanName = (n: string | null) => (n ?? "file").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").slice(0, 255) || "file";
 
-/** Attaches an uploaded file. The upload must be in this contract's folder, unused, and really the type it claims. */
+/** Attaches an uploaded file. The upload must be in this contract's incoming folder and really the type it claims; it's then filed under the client. */
 export async function addContractDocument(id: number, _: ActionState, fd: FormData): Promise<ActionState> {
   const me = await requireUser();
   try {
@@ -170,31 +164,24 @@ export async function addContractDocument(id: number, _: ActionState, fd: FormDa
     if (!(await canEditContract(me, x))) throw new FormError("Only the people who can edit the bid can add documents.");
     const kind = oneOf(CONTRACT_DOC_KINDS, str(fd, "kind"), "Document type");
     if (!kind) throw new FormError("Choose what kind of document this is.");
-    const key = str(fd, "fileKey");
-    const m = key?.match(new RegExp(`^${contractFolder(id)}/[a-f0-9]{32}\\.(${CONTRACT_FILE_EXTS.join("|")})$`));
-    if (!key || !m) throw new FormError("Upload the file first.");
-    const ext = m[1] as ContractFileExt;
-    const [used] = await db.select({ id: schema.contractDocuments.id }).from(schema.contractDocuments).where(eq(schema.contractDocuments.storageKey, key));
-    if (used) throw new FormError("That upload is already attached. Upload the file again.");
-    const bytes = await readFileBytes(key);
-    if (!bytes) throw new FormError("The upload didn't arrive. Please upload the file again.");
-    if (!contentMatches(ext, bytes)) {
-      await deleteFile(key);
-      throw new FormError(`That file isn't a valid ${CONTRACT_FILE_TYPES[ext].label} file.`);
-    }
+    const up = await takeUpload(str(fd, "fileKey"), contractUploadScope(id), CONTRACT_FILE_EXTS, (e) => CONTRACT_FILE_TYPES[e as ContractFileExt].label);
+    const ext = up.ext as ContractFileExt;
     const fileName = cleanName(str(fd, "fileName"));
     const name = (str(fd, "name") ?? CONTRACT_DOC_KIND_LABEL[kind]).slice(0, 200);
-    await db.insert(schema.contractDocuments).values({
-      contractId: id,
-      kind,
-      name,
-      fileName,
-      storageKey: key,
-      mimeType: CONTRACT_FILE_TYPES[ext].mime,
-      sizeBytes: bytes.length,
-      sha256: sha256(bytes),
-      uploadedById: me.id,
-    });
+    const key = await contractDocKey(id, fileName, ext);
+    await fileAway(up.key, key, () =>
+      db.insert(schema.contractDocuments).values({
+        contractId: id,
+        kind,
+        name,
+        fileName,
+        storageKey: key,
+        mimeType: CONTRACT_FILE_TYPES[ext].mime,
+        sizeBytes: up.size,
+        sha256: up.sha256,
+        uploadedById: me.id,
+      }),
+    );
     await audit(me.id, "CONTRACT_DOC_ADDED", ENTITY, id, { title: x.contract.title, document: `${name} (${fileName})` });
   } catch (e) {
     return toFormError(e);

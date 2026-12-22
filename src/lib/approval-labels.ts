@@ -29,6 +29,8 @@ export const APPROVER_COLOURS = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#d
 /** Largest PDF accepted, and a signature image. */
 export const MAX_PDF_BYTES = 25 * 1024 * 1024;
 export const MAX_SIGNATURE_BYTES = 512 * 1024;
+/** The incoming folder a person's approval PDFs wait in until a draft is saved. */
+export const approvalUploadScope = (userId: number) => `approvals/u${userId}`;
 export const MAX_APPROVERS = 10;
 
 /** One approver's box, in PDF user-space points (origin at the bottom-left of the page). */

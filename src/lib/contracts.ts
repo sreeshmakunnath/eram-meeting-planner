@@ -63,8 +63,8 @@ export const CONTRACT_FILE_TYPES = {
 export type ContractFileExt = keyof typeof CONTRACT_FILE_TYPES;
 export const CONTRACT_FILE_EXTS = Object.keys(CONTRACT_FILE_TYPES) as ContractFileExt[];
 export const MAX_CONTRACT_FILE_BYTES = 25 * 1024 * 1024;
-/** Where a contract's files are stored; uploads are accepted only inside this folder. */
-export const contractFolder = (contractId: number) => `contracts/c${contractId}`;
+/** The incoming folder a contract's uploads wait in until they're attached (see src/lib/storage-paths.ts for where they end up). */
+export const contractUploadScope = (contractId: number) => `contracts/c${contractId}`;
 
 /** The extension a picked file should be stored under, from its name or type; null when not allowed. */
 export function contractFileExt(name: string, type = ""): ContractFileExt | null {

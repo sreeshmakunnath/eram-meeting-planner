@@ -243,7 +243,7 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
                     {documents.map((d) => (
                       <li key={d.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
                         <span className="min-w-0">
-                          <a href={d.url} target="_blank" rel="noopener noreferrer" className="link block truncate font-medium">
+                          <a href={d.url ?? undefined} target="_blank" rel="noopener noreferrer" className="link block truncate font-medium">
                             {d.name} ↗
                           </a>
                           <span className="text-xs text-slate-500">

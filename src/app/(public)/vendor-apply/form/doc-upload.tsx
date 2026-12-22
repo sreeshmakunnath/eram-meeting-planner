@@ -1,13 +1,12 @@
 "use client";
-// Uploads one file for a document type (straight to Vercel Blob, or to the app in local development), then
-// attaches it with its dates. The server checks the file's content again before accepting it.
-import { upload, uploadPresigned } from "@vercel/blob/client";
+// Uploads one file for a document type (straight to storage), then attaches it with its dates. The server checks
+// the file's content again before accepting it.
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import type { ActionState } from "@/components/action-form";
+import { uploadFile } from "@/components/upload-file";
 import { MAX_UPLOAD_BYTES } from "@/lib/vendor-app-labels";
 
-const randomName = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 const extOf = (f: File) => {
   const n = f.name.toLowerCase();
   if (f.type === "application/pdf" || n.endsWith(".pdf")) return "pdf";
@@ -30,16 +29,11 @@ export function DocUpload({
   action,
   docType,
   hasExpiry,
-  folder,
-  blob,
   replace,
 }: {
   action: (s: ActionState, fd: FormData) => Promise<ActionState>;
   docType: string;
   hasExpiry: boolean;
-  folder: string;
-  /** How files reach Vercel Blob: a client token, a presigned URL, or (local development) through the app. */
-  blob: "token" | "oidc" | null;
   replace: boolean;
 }) {
   const [state, formAction] = useActionState(action, undefined);
@@ -67,24 +61,7 @@ export function DocUpload({
     if (f.size > MAX_UPLOAD_BYTES) return setError("That file is larger than 10 MB.");
     setBusy(0);
     try {
-      let key: string;
-      if (blob) {
-        const send = blob === "oidc" ? uploadPresigned : upload;
-        const res = await send(`${folder}/${randomName()}.${ext}`, f, {
-          access: "private",
-          handleUploadUrl: "/api/vendor-apply/upload",
-          contentType: MIME[ext],
-          onUploadProgress: (p) => setBusy(Math.round(p.percentage)),
-        });
-        key = res.pathname;
-      } else {
-        const fd = new FormData();
-        fd.append("file", f);
-        const res = await fetch("/api/vendor-apply/upload", { method: "POST", body: fd });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || !body.key) throw new Error(body.error || "Upload failed.");
-        key = body.key;
-      }
+      const key = await uploadFile("/api/vendor-apply/upload", f, MIME[ext], {}, setBusy);
       setFile({ key, name: f.name, size: f.size });
     } catch (e) {
       setError((e as Error).message || "Upload failed. Please try again.");

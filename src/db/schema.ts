@@ -4,6 +4,7 @@ import { relations, sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -79,6 +80,8 @@ export const users = pgTable(
     failedLogins: integer("failed_logins").default(0).notNull(),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
     lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+    /** The person's folder name in file storage (e.g. U12_jane-doe), fixed at their first upload. */
+    storageFolder: varchar("storage_folder", { length: 80 }),
     /** Storage key of the person's signature image (PNG), stamped into documents they approve. */
     signatureKey: varchar("signature_key", { length: 300 }),
     createdById: integer("created_by_id"),
@@ -157,6 +160,8 @@ export const clients = pgTable(
      * never changed afterwards, even if the client moves to another unit.
      */
     clientCode: varchar("client_code", { length: 20 }).unique(),
+    /** The client's folder name in file storage (e.g. CL-ENG-0007_acme-oil), fixed at the first upload so renames don't split it. */
+    storageFolder: varchar("storage_folder", { length: 80 }),
     /** The one business unit the client belongs to. Decides who sees the client and which unit's reports it's in. */
     businessUnitId: integer("business_unit_id")
       .notNull()
@@ -897,13 +902,18 @@ export const vendorRegDocuments = pgTable(
       .notNull()
       .references(() => vendorRegistrations.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 200 }).notNull(),
+    /** A link (e.g. SharePoint), or null when the file is uploaded to storage. */
     url: varchar("url", { length: 1000 }),
-    /** Reserved for the move to S3: the object key, when the file is stored there instead of linked. */
-    storageKey: varchar("storage_key", { length: 500 }),
+    /** The uploaded file's key in storage, with its details. */
+    storageKey: varchar("storage_key", { length: 500 }).unique(),
+    fileName: varchar("file_name", { length: 255 }),
+    mimeType: varchar("mime_type", { length: 100 }),
+    sizeBytes: integer("size_bytes"),
+    sha256: varchar("sha256", { length: 64 }),
     addedById: integer("added_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("vendor_reg_docs_reg_idx").on(t.registrationId)],
+  (t) => [index("vendor_reg_docs_reg_idx").on(t.registrationId), check("vendor_reg_docs_link_or_file", sql`${t.url} is not null or ${t.storageKey} is not null`)],
 );
 
 // ---------- Client projects: a client's larger project, grouping several bids ----------
@@ -1108,11 +1118,18 @@ export const bidDocuments = pgTable(
       .notNull()
       .references(() => bids.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 200 }).notNull(),
-    url: varchar("url", { length: 1000 }).notNull(),
+    /** A link (e.g. SharePoint), or null when the file is uploaded to storage. */
+    url: varchar("url", { length: 1000 }),
+    /** The uploaded file's key in storage, with its details. */
+    storageKey: varchar("storage_key", { length: 500 }).unique(),
+    fileName: varchar("file_name", { length: 255 }),
+    mimeType: varchar("mime_type", { length: 100 }),
+    sizeBytes: integer("size_bytes"),
+    sha256: varchar("sha256", { length: 64 }),
     addedById: integer("added_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
   },
-  (t) => [index("bid_documents_bid_idx").on(t.bidId)],
+  (t) => [index("bid_documents_bid_idx").on(t.bidId), check("bid_documents_link_or_file", sql`${t.url} is not null or ${t.storageKey} is not null`)],
 );
 
 // ---------- contracts (awarded work, one per won bid) ----------

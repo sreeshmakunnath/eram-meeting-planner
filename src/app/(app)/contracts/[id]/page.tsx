@@ -9,7 +9,6 @@ import { BID_STAGE_LABEL, usd } from "@/lib/bids";
 import { canDeleteContract, canEditContract, loadContract } from "@/lib/contract-access";
 import { CONTRACT_DOC_KIND_LABEL, contractBadge, monthsBetween, PRICE_STRUCTURE_LABEL, type PriceStructure } from "@/lib/contracts";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
-import { blobMode } from "@/lib/storage";
 import { ContractForm } from "../contract-form";
 import { ContractDocUpload } from "./doc-upload";
 
@@ -152,7 +151,7 @@ export default async function ContractPage(props: { params: Promise<{ id: string
                   </ul>
                 )}
               </section>
-              {canEdit && <ContractDocUpload contractId={id} action={addContractDocument.bind(null, id)} blob={blobMode()} />}
+              {canEdit && <ContractDocUpload contractId={id} action={addContractDocument.bind(null, id)}/>}
             </div>
           )}
           {tab === "activity" && (

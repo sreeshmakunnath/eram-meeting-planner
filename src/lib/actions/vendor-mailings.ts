@@ -9,7 +9,8 @@ import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { requireUser } from "@/lib/auth";
 import { FormError, str, toFormError } from "@/lib/form";
-import { deleteFolder, newKey, putFile } from "@/lib/storage";
+import { deleteFile, putFile } from "@/lib/storage";
+import { mailingFileKey } from "@/lib/storage-paths";
 import {
   MAILING_MAX_BYTES,
   MAILING_MAX_FILES,
@@ -53,10 +54,10 @@ export async function sendVendorMailing(_: ActionState, fd: FormData): Promise<A
       .values({ subject, message, sentById: me.id, replyTo: me.email, recipientCount: vendors.length, attachments: [] })
       .returning({ id: m.id });
     id = row.id;
+    const attachments: { key: string; name: string; mime: string; size: number }[] = [];
     try {
-      const attachments = [];
       for (const t of typed) {
-        const key = newKey(`vendor-mailings/${id}`, t.ext);
+        const key = mailingFileKey(id, t.file.name, t.ext);
         await putFile(key, new Uint8Array(await t.file.arrayBuffer()), t.mime);
         attachments.push({ key, name: t.file.name.replace(/[\\/\r\n]/g, "_").slice(0, 150), mime: t.mime, size: t.file.size });
       }
@@ -65,7 +66,7 @@ export async function sendVendorMailing(_: ActionState, fd: FormData): Promise<A
     } catch (e) {
       // Don't leave a half-made mailing behind.
       await db.delete(m).where(eq(m.id, id));
-      await deleteFolder(`vendor-mailings/${id}`);
+      for (const f of attachments) await deleteFile(f.key);
       throw e;
     }
     await audit(me.id, "VENDOR_MAILING_SENT", "vendor_mailing", id, { subject, recipients: vendors.length, attachments: typed.length });

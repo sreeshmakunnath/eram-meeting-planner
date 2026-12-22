@@ -1,14 +1,11 @@
 "use client";
-// Picks a PDF and uploads it (straight to Vercel Blob, or to the app in local development), then puts the
-// stored key in hidden inputs for the surrounding form. The server checks the file again when the form is saved.
-import { upload, uploadPresigned } from "@vercel/blob/client";
+// Picks a PDF and uploads it (straight to storage), then puts the stored key in hidden inputs for the surrounding
+// form. The server checks the file again when the form is saved.
 import { useState } from "react";
+import { uploadFile } from "@/components/upload-file";
 import { MAX_PDF_BYTES } from "@/lib/approval-labels";
 
-const randomName = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-
-/** `blob`: how files reach Vercel Blob (a client token or a presigned URL), or null in local development. */
-export function PdfUpload({ userId, blob, label = "PDF file" }: { userId: number; blob: "token" | "oidc" | null; label?: string }) {
+export function PdfUpload({ label = "PDF file" }: { label?: string }) {
   const [state, setState] = useState<{ key: string; name: string } | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -21,24 +18,7 @@ export function PdfUpload({ userId, blob, label = "PDF file" }: { userId: number
     if (file.size > MAX_PDF_BYTES) return setError("That file is larger than 25 MB.");
     setBusy(0);
     try {
-      let key: string;
-      if (blob) {
-        const send = blob === "oidc" ? uploadPresigned : upload;
-        const res = await send(`approvals/u${userId}/${randomName()}.pdf`, file, {
-          access: "private",
-          handleUploadUrl: "/api/approvals/upload",
-          contentType: "application/pdf",
-          onUploadProgress: (p) => setBusy(Math.round(p.percentage)),
-        });
-        key = res.pathname;
-      } else {
-        const fd = new FormData();
-        fd.append("file", file);
-        const res = await fetch("/api/approvals/upload", { method: "POST", body: fd });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || !body.key) throw new Error(body.error || "Upload failed.");
-        key = body.key;
-      }
+      const key = await uploadFile("/api/approvals/upload", file, "application/pdf", {}, setBusy);
       setState({ key, name: file.name });
     } catch (e) {
       setError((e as Error).message || "Upload failed. Please try again.");
