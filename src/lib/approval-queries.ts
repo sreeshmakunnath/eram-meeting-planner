@@ -52,18 +52,23 @@ export const ownsApprovalDoc = (me: SessionUser, doc: { ownerId: number }) => do
 export const myPendingStep = (me: SessionUser, doc: LoadedApprovalDoc) =>
   doc.status === "IN_PROGRESS" ? doc.steps.find((x) => x.status === "PENDING" && x.approverId === me.id) ?? null : null;
 
-export type ApprovalTab = "waiting" | "mine" | "done";
+/** waiting: my turn to sign; mine: my drafts and documents in progress; signed: everything I've signed (also while later approvers still have to); done: finished. */
+export type ApprovalTab = "waiting" | "mine" | "signed" | "done";
 
 /** The list for one tab of /approvals. */
 export async function listApprovalDocs(me: SessionUser, tab: ApprovalTab) {
   const pendingOnMe = exists(db.select({ one: sql`1` }).from(s).where(and(eq(s.documentId, d.id), eq(s.approverId, me.id), eq(s.status, "PENDING"))));
+  const signedByMe = exists(db.select({ one: sql`1` }).from(s).where(and(eq(s.documentId, d.id), eq(s.approverId, me.id), eq(s.status, "APPROVED"))));
   const open: ApprovalDocStatus[] = ["DRAFT", "IN_PROGRESS"];
   const where =
     tab === "waiting"
       ? and(eq(d.status, "IN_PROGRESS"), pendingOnMe)
       : tab === "mine"
         ? and(eq(d.ownerId, me.id), inArray(d.status, open))
-        : and(approvalDocVisibleTo(me), inArray(d.status, ["APPROVED", "REJECTED", "CANCELLED"]));
+        : tab === "signed"
+          ? signedByMe
+          : and(approvalDocVisibleTo(me), inArray(d.status, ["APPROVED", "REJECTED", "CANCELLED"]));
+  const mySignedAt = sql<Date | null>`(select max(x.acted_at) from approval_steps x where x.document_id = ${d.id} and x.approver_id = ${me.id} and x.status = 'APPROVED')`;
   return db
     .select({
       id: d.id,
@@ -76,12 +81,13 @@ export async function listApprovalDocs(me: SessionUser, tab: ApprovalTab) {
       completedAt: d.completedAt,
       steps: sql<number>`(select count(*)::int from approval_steps x where x.document_id = ${d.id})`,
       approved: sql<number>`(select count(*)::int from approval_steps x where x.document_id = ${d.id} and x.status = 'APPROVED')`,
+      mySignedAt,
       currentApprover: sql<string | null>`(select u.full_name from approval_steps x join users u on u.id = x.approver_id where x.document_id = ${d.id} and x.status = 'PENDING' limit 1)`,
     })
     .from(d)
     .innerJoin(schema.users, eq(schema.users.id, d.ownerId))
     .where(where)
-    .orderBy(desc(tab === "done" ? d.completedAt : d.updatedAt))
+    .orderBy(desc(tab === "done" ? d.completedAt : tab === "signed" ? mySignedAt : d.updatedAt))
     .limit(200);
 }
 

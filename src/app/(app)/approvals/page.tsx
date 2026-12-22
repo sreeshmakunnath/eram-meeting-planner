@@ -10,7 +10,7 @@ export default async function ApprovalsPage(props: { searchParams: Promise<{ tab
   const me = await requireUser();
   const sp = await props.searchParams;
   const waiting = await approvalsWaitingCount(me.id);
-  const tab: ApprovalTab = sp.tab === "mine" || sp.tab === "done" ? sp.tab : sp.tab === "waiting" || waiting ? "waiting" : "mine";
+  const tab: ApprovalTab = sp.tab === "mine" || sp.tab === "signed" || sp.tab === "done" ? sp.tab : sp.tab === "waiting" || waiting ? "waiting" : "mine";
   const rows = await listApprovalDocs(me, tab);
 
   return (
@@ -35,14 +35,21 @@ export default async function ApprovalsPage(props: { searchParams: Promise<{ tab
         items={[
           { href: "/approvals?tab=waiting", label: `Waiting for me${waiting ? ` (${waiting})` : ""}` },
           { href: "/approvals?tab=mine", label: "My documents" },
+          { href: "/approvals?tab=signed", label: "Signed by me" },
           { href: "/approvals?tab=done", label: "Completed" },
         ]}
       />
       <div className="card overflow-x-auto">
         {rows.length === 0 ? (
           <Empty>
-            {tab === "waiting" ? "Nothing is waiting for your approval." : tab === "mine" ? "You have no drafts or documents in progress." : "No completed documents yet."}{" "}
-            {tab !== "waiting" && (
+            {tab === "waiting"
+              ? "Nothing is waiting for your approval."
+              : tab === "mine"
+                ? "You have no drafts or documents in progress."
+                : tab === "signed"
+                  ? "You haven't signed any documents yet."
+                  : "No completed documents yet."}{" "}
+            {(tab === "mine" || tab === "done") && (
               <Link href="/approvals/new" className="link">
                 Upload a document
               </Link>
@@ -56,7 +63,7 @@ export default async function ApprovalsPage(props: { searchParams: Promise<{ tab
                 <th>Sent by</th>
                 <th>Status</th>
                 <th>Progress</th>
-                <th>{tab === "done" ? "Finished" : tab === "mine" ? "Last change" : "Sent"}</th>
+                <th>{tab === "done" ? "Finished" : tab === "mine" ? "Last change" : tab === "signed" ? "You signed" : "Sent"}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -84,7 +91,7 @@ export default async function ApprovalsPage(props: { searchParams: Promise<{ tab
                       <span className="text-slate-400">No approvers yet</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap text-sm text-slate-600">{fmtDateTime(tab === "done" ? r.completedAt : tab === "mine" ? r.createdAt : r.sentAt)}</td>
+                  <td className="whitespace-nowrap text-sm text-slate-600">{fmtDateTime(tab === "done" ? r.completedAt : tab === "mine" ? r.createdAt : tab === "signed" ? r.mySignedAt : r.sentAt)}</td>
                 </tr>
               ))}
             </tbody>
