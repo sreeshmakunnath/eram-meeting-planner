@@ -27,6 +27,9 @@ export function pickOrientation(root: ParentNode = document): Orientation {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+// Set just before a paged report reloads with every row (?all=1): the reloaded page prints itself.
+const AUTO_PRINT = "pdf-auto-print";
+
 export function PdfButton({ title, orientation = "auto", label = "Export PDF" }: { title: string; orientation?: Orientation | "auto"; label?: string }) {
   const print = () => {
     const main = document.querySelector("main") ?? document;
@@ -49,8 +52,32 @@ export function PdfButton({ title, orientation = "auto", label = "Export PDF" }:
     window.addEventListener("afterprint", done, { once: true });
     window.print();
   };
+
+  // A paged report shows 50 rows at a time, so the PDF would hold only the page on screen. Reload it with every
+  // row first (?all=1); that page prints itself, then goes back to the paged view.
+  const exportPdf = () => {
+    const url = new URL(location.href);
+    if (!document.querySelector("[data-paged]") || url.searchParams.has("all")) return print();
+    url.searchParams.set("all", "1");
+    url.searchParams.delete("page");
+    sessionStorage.setItem(AUTO_PRINT, url.href);
+    location.assign(url.href);
+  };
+  useEffect(() => {
+    if (sessionStorage.getItem(AUTO_PRINT) !== location.href) return;
+    sessionStorage.removeItem(AUTO_PRINT);
+    const back = () => {
+      const url = new URL(location.href);
+      url.searchParams.delete("all");
+      location.replace(url.href);
+    };
+    window.addEventListener("afterprint", back, { once: true });
+    const t = setTimeout(print, 300); // let fonts and layout settle first
+    return () => clearTimeout(t);
+  }, []);
+
   return (
-    <button type="button" onClick={print} className="btn-secondary print:hidden" title="Opens the print dialog: choose “Save as PDF”">
+    <button type="button" onClick={exportPdf} className="btn-secondary print:hidden" title="Opens the print dialog: choose “Save as PDF”">
       <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden>
         <path d="M6 2h6l4 4v12H6z" strokeLinejoin="round" />
         <path d="M12 2v4h4M9 10v5m0 0-2-2m2 2 2-2" strokeLinecap="round" strokeLinejoin="round" />

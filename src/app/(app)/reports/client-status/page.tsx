@@ -13,7 +13,7 @@ import { LastActivity } from "@/components/last-activity";
 import { fmtDay, fmtPlainDate, STATUS_LABEL } from "@/lib/meetings";
 import { BD_STAGE_LABELS, BD_STAGES } from "@/lib/queries";
 
-type Search = { flag?: string; stage?: string; owner?: string; q?: string; bu?: string; page?: string };
+type Search = { flag?: string; stage?: string; owner?: string; q?: string; bu?: string; page?: string; all?: string };
 const FLAG_ORDER: Flag[] = ["OVERDUE", "TO_SCHEDULE", "BOOKED", "NO_NEXT_STEP", "NO_MEETING"];
 
 export default async function ClientStatusPage(props: { searchParams: Promise<Search> }) {
@@ -29,7 +29,7 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
     .filter((r) => !searchParams.owner || String(r.ownerId) === searchParams.owner)
     .filter((r) => !searchParams.q || r.name.toLowerCase().includes(searchParams.q.toLowerCase()))
     .sort((a, b) => FLAG_ORDER.indexOf(a.flag) - FLAG_ORDER.indexOf(b.flag) || a.name.localeCompare(b.name));
-  const pg = pageOf(searchParams.page, rows.length);
+  const pg = pageOf(searchParams.all ? "all" : searchParams.page, rows.length);
   const counts = Object.fromEntries(FLAG_ORDER.map((f) => [f, all.filter((r) => r.flag === f).length])) as Record<Flag, number>;
   const qs = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "page") as [string, string][]).toString();
   const tile = (f: Flag) => {

@@ -54,13 +54,13 @@ function missingBdTasks(r: TargetRow): BdTaskDefault[] {
   }));
 }
 
-export default async function TargetSchedulePage(props: { searchParams: Promise<{ batch?: string; page?: string }> }) {
+export default async function TargetSchedulePage(props: { searchParams: Promise<{ batch?: string; page?: string; all?: string }> }) {
   const searchParams = await props.searchParams;
   const me = await requireUser();
   const [rows, batchList, users, team] = await Promise.all([targetScheduleRows(me, searchParams.batch), batches(), activeUsers(), teamIds(me.id)]);
   const people = users.map(({ id, fullName }) => ({ id, fullName }));
   // Who may create BD tasks on each row (Admins of the client's units, the account owner and their managers)
-  const pg = pageOf(searchParams.page, rows.length);
+  const pg = pageOf(searchParams.all ? "all" : searchParams.page, rows.length);
   const shown = rows.slice(pg.from, pg.from + pg.size);
   const manageable = new Set((await Promise.all(shown.map(async (r) => ((await canManageClient(me, r)) ? r.id : null)))).filter((id) => id !== null));
   return (

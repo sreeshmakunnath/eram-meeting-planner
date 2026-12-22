@@ -2,8 +2,12 @@ import Link from "next/link";
 
 export const PAGE_SIZE = 50;
 
-/** The page asked for in ?page=, clamped to the pages there are; `from` is the first row's index. */
+/**
+ * The page asked for in ?page=, clamped to the pages there are; `from` is the first row's index. "all" puts every
+ * row on one page: the PDF export (src/components/pdf-export.tsx) asks for it with ?all=1 so the report prints whole.
+ */
 export function pageOf(raw: string | undefined, total: number, size = PAGE_SIZE) {
+  if (raw === "all") return { page: 1, pages: 1, size: Math.max(1, total), from: 0 };
   const pages = Math.max(1, Math.ceil(total / size));
   const page = Math.min(pages, Math.max(1, Math.floor(Number(raw)) || 1));
   return { page, pages, size, from: (page - 1) * size };
@@ -23,7 +27,7 @@ export function Pager({ page, pages, size, total, href }: { page: number; pages:
   const nums = [...new Set([1, page - 2, page - 1, page, page + 1, page + 2, pages])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
   const btn = "rounded-md border border-slate-200 px-2.5 py-1 text-sm";
   return (
-    <nav className="mt-3 flex flex-wrap items-center justify-between gap-3 print:hidden" aria-label="Pages">
+    <nav className="mt-3 flex flex-wrap items-center justify-between gap-3 print:hidden" aria-label="Pages" data-paged="">
       <span className="text-sm text-slate-500">
         Showing {(page - 1) * size + 1}–{Math.min(page * size, total)} of {total}
       </span>
