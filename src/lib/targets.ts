@@ -7,11 +7,7 @@ import { db, schema } from "@/db";
 import { isAdmin, isSuperAdmin, type SessionUser } from "@/lib/auth";
 import { todayRiyadh } from "@/lib/meetings";
 
-export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
-export const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
-
-export const UNIT_DOC_KIND_LABEL = { REVENUE_SHEET: "Revenue sheet", MONTHLY_REPORT: "Monthly report", OTHER: "Other" } as const;
-export type UnitDocKind = keyof typeof UNIT_DOC_KIND_LABEL;
+export { MONTHS, MONTH_NAMES, UNIT_DOC_KIND_LABEL, type UnitDocKind } from "@/lib/revenue-labels";
 
 /** The year and month (1–12) today, in Riyadh. */
 export function thisMonth() {

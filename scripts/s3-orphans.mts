@@ -20,6 +20,7 @@ const { rows } = await db.execute(sql`
   union all select storage_key from vendor_app_documents
   union all select storage_key from bid_documents where storage_key is not null
   union all select storage_key from vendor_reg_documents where storage_key is not null
+  union all select storage_key from unit_documents
   union all select file_key from approval_documents
   union all select signed_key from approval_documents where signed_key is not null
   union all select signature_key from users where signature_key is not null

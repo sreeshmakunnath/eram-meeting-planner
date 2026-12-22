@@ -5,6 +5,7 @@
 //   bu/<BU code>/clients/<client folder>/registrations/R<id>/…  vendor registration documents
 //   bu/<BU code>/vendor-applications/A<id>/…                    supplier applications
 //   bu/<BU code>/approvals/<person folder>/D<id>/original|signed/…
+//   bu/<BU code>/revenue/<year>/<MM>|general/…                  revenue sheets, monthly reports, other unit documents
 //   shared/vendor-mailings/M<id>/…                              bulk email attachments
 //   system/signatures/<person folder>/…                         signature images
 //   incoming/<scope>/…                                          browser uploads waiting to be checked
@@ -103,6 +104,11 @@ export async function approvalFileKey(doc: { id: number; businessUnitId: number;
 
 export async function signatureFileKey(userId: number) {
   return newKey(`system/signatures/${await personFolder(userId)}`, "signature", "png");
+}
+
+/** bu/<code>/revenue/<year>/<MM>/…, or …/<year>/general/ for a document that isn't about one month. */
+export async function unitDocKey(buId: number, year: number, month: number | null, fileName: string | null, ext: string) {
+  return newKey(`${await buFolder(buId)}/revenue/${year}/${month ? String(month).padStart(2, "0") : "general"}`, fileName, ext);
 }
 
 export const mailingFileKey = (mailingId: number, fileName: string | null, ext: string) => newKey(`shared/vendor-mailings/M${mailingId}`, fileName, ext);
