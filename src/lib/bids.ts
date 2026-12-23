@@ -37,6 +37,8 @@ export const ACTIVE_BID_STAGES: BidStage[] = ["ENQUIRY", "PRE_BID", "SUBMITTED",
 export const isOpenStage = (s: BidStage) => OPEN_BID_STAGES.includes(s);
 /** Closing as Lost, Cancelled or Declined needs a reason. */
 export const NEEDS_REASON: BidStage[] = ["LOST", "CANCELLED", "DECLINED"];
+/** Stages a bid can only reach once it has been submitted: they need the submission date and the bid value. */
+export const SUBMITTED_STAGES: BidStage[] = ["SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "WON"];
 
 /** Probability: picked by the bid owner. Weighted value uses the midpoint. */
 export const PROBABILITY_BANDS = ["P0_20", "P21_50", "P51_80", "P81_90", "P100"] as const;

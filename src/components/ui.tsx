@@ -72,3 +72,18 @@ export const labelize = (s: string | null | undefined) =>
   s ? s.toLowerCase().replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) : "—";
 
 export const statusTone = (s: string) => (s === "ACTIVE" ? "green" : s === "PENDING_REVIEW" ? "amber" : "gray") as "green" | "amber" | "gray";
+
+/** List | Board switch for pages that offer both views; the hrefs keep the page's filters. */
+export function ViewSwitch({ list, board, active }: { list: string; board: string; active: "list" | "board" }) {
+  const cls = (on: boolean) => `rounded px-3 py-1 text-sm font-medium ${on ? "bg-white text-navy shadow-sm" : "text-slate-500 hover:text-navy"}`;
+  return (
+    <div className="inline-flex rounded-md bg-slate-100 p-0.5" role="group" aria-label="View">
+      <Link href={list} className={cls(active === "list")} aria-current={active === "list" ? "page" : undefined}>
+        List
+      </Link>
+      <Link href={board} className={cls(active === "board")} aria-current={active === "board" ? "page" : undefined}>
+        Board
+      </Link>
+    </div>
+  );
+}

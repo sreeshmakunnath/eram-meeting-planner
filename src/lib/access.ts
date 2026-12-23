@@ -306,6 +306,30 @@ export async function canEditBid(me: SessionUser, bid: BidRef) {
   return !!row;
 }
 
+/**
+ * canEditBid for many bids at once (e.g. which cards on the bids board can be dragged), with two queries instead
+ * of one or two per bid. Same rules as canControlBid + canEditBid above; the actions still check each bid.
+ */
+export async function editableBidIds(me: SessionUser, bids: (BidRef & { id: number })[]) {
+  if (isSuperAdmin(me)) return new Set(bids.map((b) => b.id));
+  const team = new Set(await teamIds(me.id));
+  const ids = bids.map((b) => b.id);
+  const onTeam = new Set(
+    ids.length
+      ? (await db.select({ id: schema.bidTeam.bidId }).from(schema.bidTeam).where(and(eq(schema.bidTeam.userId, me.id), inArray(schema.bidTeam.bidId, ids)))).map((r) => r.id)
+      : [],
+  );
+  const out = new Set<number>();
+  for (const b of bids) {
+    const inUnit = me.buIds.includes(b.businessUnitId);
+    const control = b.confidential
+      ? b.ownerId === me.id || b.createdById === me.id
+      : (inUnit && (isAdmin(me) || b.ownerId === me.id)) || (b.ownerId != null && team.has(b.ownerId));
+    if (control || ((b.confidential || inUnit) && onTeam.has(b.id))) out.add(b.id);
+  }
+  return out;
+}
+
 /** Active members of a business unit (e.g. who may own a client or a bid in it). */
 export async function isActiveMemberOf(userId: number, buId: number) {
   const [m] = await db

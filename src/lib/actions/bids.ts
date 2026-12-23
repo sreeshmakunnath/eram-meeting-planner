@@ -14,6 +14,7 @@ import {
   BID_TYPES,
   isOpenStage,
   NEEDS_REASON,
+  SUBMITTED_STAGES,
   OPEN_BID_STAGES,
   PROBABILITY_BANDS,
   SUBMISSION_MODES,
@@ -31,7 +32,7 @@ import { fileAway, takeDocInput } from "@/lib/upload-request";
 
 type BidInsert = typeof schema.bids.$inferInsert;
 /** Stages that need the submission date and bid value. */
-const SUBMITTED_ON: BidStage[] = ["SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "WON"];
+const SUBMITTED_ON = SUBMITTED_STAGES;
 
 const day = (fd: FormData, key: string) => {
   const s = str(fd, key);

@@ -1,6 +1,7 @@
 import { and, asc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
 import Link from "next/link";
-import { Badge, Empty, labelize, PageHeader, statusTone } from "@/components/ui";
+import { Badge, Empty, labelize, PageHeader, statusTone, ViewSwitch } from "@/components/ui";
+import { StageBoard, type BoardCard } from "@/components/stage-board";
 import { db, schema } from "@/db";
 import { countActive, FilterBar, FilterField } from "@/components/filters";
 import { clientOfMyTeam, clientVisibleTo, contactVisibleTo } from "@/lib/access";
@@ -12,7 +13,10 @@ import { pageHref, pageOf, Pager } from "@/components/pager";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
 import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, importOptions, INDUSTRIES, territoryOptions, UPLOAD_KIND_LABEL, uploadTouchesClient } from "@/lib/queries";
 
-type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string; page?: string; activity?: string; batch?: string };
+type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string; page?: string; activity?: string; view?: string; batch?: string };
+
+/** The board shows at most this many clients (the list pages through any number). */
+const BOARD_LIMIT = 1500;
 
 export default async function ClientsPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
@@ -60,6 +64,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   const filter = where.length ? and(...where) : undefined;
   const [{ total }] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(clients).where(filter);
   const pg = pageOf(searchParams.page, total);
+  const board = searchParams.view === "board";
   const [rows, owners, [{ pending }], bus, territories, uploads, countries, batches] = await Promise.all([
     db
       .select({
@@ -88,8 +93,8 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       .leftJoin(users, eq(clients.accountOwnerId, users.id))
       .where(filter)
       .orderBy(asc(clients.name), asc(clients.id))
-      .limit(pg.size)
-      .offset(pg.from),
+      .limit(board ? BOARD_LIMIT : pg.size)
+      .offset(board ? 0 : pg.from),
     activeUsers(),
     db.select({ pending: sql<number>`count(*)`.mapWith(Number) }).from(clients).where(and(eq(clients.status, "PENDING_REVIEW"), isAdmin(me) ? visible : clientOfMyTeam(me))), // managers: their team's
     db
@@ -114,7 +119,36 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       .then((r) => r.map((x) => x.b).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))),
   ]);
 
-  const csv = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "page") as [string, string][]).toString();
+  const csv = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "page" && k !== "view") as [string, string][]).toString();
+  const viewHref = (v: "list" | "board") => {
+    const p = new URLSearchParams(csv);
+    if (v === "board") p.set("view", "board");
+    return `/clients${p.size ? `?${p}` : ""}`;
+  };
+  const cards: BoardCard[] = board
+    ? rows.map((c) => ({
+        id: c.id,
+        column: c.bdStage ?? "-",
+        canMove: true,
+        title: c.name,
+        body: (
+          <>
+            <Link href={`/clients/${c.id}`} className="link font-medium">
+              {c.name}
+            </Link>
+            <div className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-slate-500">
+              {c.clientCode && <span className="font-mono">{c.clientCode}</span>}
+              {bus.length > 1 && c.businessUnits && <span>{c.businessUnits}</span>}
+              {(c.city || c.country) && <span>{[c.city, c.country].filter(Boolean).join(", ")}</span>}
+            </div>
+            <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+              <span className="truncate text-slate-600">{c.owner ?? "No owner"}</span>
+              <LastActivity at={c.lastActivity} />
+            </div>
+          </>
+        ),
+      }))
+    : [];
 
   return (
     <>
@@ -123,6 +157,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         subtitle={`${total} client${total === 1 ? "" : "s"}`}
         actions={
           <>
+            <ViewSwitch list={viewHref("list")} board={viewHref("board")} active={board ? "board" : "list"} />
             <a href={`/api/clients/export?${csv}`} className="btn-secondary">
               Export CSV
             </a>
@@ -148,7 +183,8 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         </Link>
       )}
 <FilterBar
-        clearHref="/clients"
+        keep={{ view: board ? "board" : undefined }}
+        clearHref={board ? "/clients?view=board" : "/clients"}
         active={countActive(searchParams, ["q", "bu", "country", "industry", "territory", "type", "stage", "batch", "owner", "activity", "status", "import"], { status: importId ? "ALL" : "ACTIVE" })}
       >
         <FilterField label="Search" size="lg">
@@ -278,6 +314,21 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
           </select>
         </FilterField>
       </FilterBar>
+      {board ? (
+        <>
+          {total > BOARD_LIMIT && (
+            <p className="mb-2 text-xs text-amber-700">
+              The board shows the first {BOARD_LIMIT} of {total} clients (by name). Narrow the filters, or use the list, to see the rest.
+            </p>
+          )}
+          <StageBoard
+            kind="client"
+            columns={[...(cards.some((c) => c.column === "-") ? [{ key: "-", label: "Phase not set" }] : []), ...BD_STAGES.map((s) => ({ key: s, label: BD_STAGE_LABELS[s] }))]}
+            cards={cards}
+          />
+        </>
+      ) : (
+      <>
       <div className="card overflow-x-auto">
         {rows.length === 0 ? (
           <Empty>No clients match these filters.</Empty>
@@ -336,6 +387,8 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
         )}
       </div>
       <Pager {...pg} total={total} href={(n) => pageHref("/clients", searchParams, n)} />
+      </>
+      )}
     </>
   );
 }

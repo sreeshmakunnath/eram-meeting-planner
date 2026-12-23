@@ -2,9 +2,10 @@ import { and, asc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, typ
 import { PdfButton } from "@/components/pdf-export";
 import Link from "next/link";
 import { countActive, FilterBar, FilterField } from "@/components/filters";
-import { Badge, Empty, Notice, PageHeader } from "@/components/ui";
+import { Badge, Empty, Notice, PageHeader, ViewSwitch } from "@/components/ui";
+import { StageBoard, type BoardCard } from "@/components/stage-board";
 import { db, schema } from "@/db";
-import { bidVisibleTo } from "@/lib/access";
+import { bidVisibleTo, editableBidIds } from "@/lib/access";
 import { myBids } from "@/lib/bid-stats";
 import { incomingCount } from "@/lib/bid-handovers";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
@@ -37,7 +38,14 @@ type Search = {
   mine?: string; msg?: string;
   /** Super Admins: "only" = confidential bids only, "hide" = leave them out. */
   conf?: string;
+  /** "board": columns by stage instead of the table. */
+  view?: string;
 };
+
+/** Stages on the board: every open stage, then Won and Lost (recent ones, see BOARD_CLOSED_DAYS). */
+const BOARD_STAGES: BidStage[] = [...OPEN_BID_STAGES, "WON", "LOST"];
+/** Won and Lost bids stay on the board this many days after they closed, unless a period filter is set. */
+const BOARD_CLOSED_DAYS = 90;
 
 /** Which date the period filter applies to. */
 const PERIOD_BY = {
@@ -112,6 +120,12 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         confidential: b.confidential,
         projectId: b.projectId,
         project: schema.clientProjects.name,
+        businessUnitId: b.businessUnitId,
+        ownerId: b.ownerId,
+        createdById: b.createdById,
+        issueDate: b.issueDate,
+        submittedDate: b.submittedDate,
+        closedAt: b.closedAt,
       })
       .from(b)
       .innerJoin(schema.clients, eq(b.clientId, schema.clients.id))
@@ -167,7 +181,8 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
   const won = rows.filter((r) => r.stage === "WON").length;
   const lost = rows.filter((r) => r.stage === "LOST").length;
   const count = (s: string) => (s === "ALL" ? rows.length : s === "OPEN" ? open.length : s === "CLOSED" ? rows.length - open.length : rows.filter((r) => r.stage === s).length);
-  const href = (stage: string) => {
+  const board = sp.view === "board";
+  const href = (stage: string, view?: "board") => {
     const p = new URLSearchParams(
       Object.entries({
         q: sp.q,
@@ -183,9 +198,54 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
       }).filter(([, v]) => v) as [string, string][],
     );
     if (stage !== "OPEN") p.set("stage", stage);
+    if (view) p.set("view", view);
     const s = p.toString();
     return `/bids${s ? `?${s}` : ""}`;
   };
+
+  // Board: open stages plus Won and Lost; closed bids only from the last BOARD_CLOSED_DAYS days unless a period is set
+  const closedSince = Date.parse(`${today}T00:00:00Z`) - BOARD_CLOSED_DAYS * 86_400_000;
+  const boardRows = board
+    ? rows.filter((r) => BOARD_STAGES.includes(r.stage) && (isOpenStage(r.stage) || from || to || (r.closedAt && r.closedAt.getTime() >= closedSince)))
+    : [];
+  const editable = board ? await editableBidIds(me, boardRows) : new Set<number>();
+  const cards: BoardCard[] = boardRows.map((r) => {
+    const left = daysBetween(today, r.closingDate);
+    const openBid = isOpenStage(r.stage);
+    return {
+      id: r.id,
+      column: r.stage,
+      canMove: editable.has(r.id),
+      title: r.title,
+      bid: { band: r.band, submittedDate: r.submittedDate, issueDate: r.issueDate, value: r.bidValue },
+      body: (
+        <>
+          <Link href={`/bids/${r.id}`} className="link line-clamp-2 font-medium" title={r.confidential ? "Confidential" : undefined}>
+            {r.confidential && <span aria-label="Confidential">🔒 </span>}
+            {r.title}
+          </Link>
+          <div className="mt-0.5 truncate text-xs text-slate-500">
+            {r.client}
+            {bus.length > 1 && <span className="ml-1 font-mono">· {r.unit}</span>}
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold tabular-nums text-navy">{r.bidValue ? usdShort(r.bidValue) : "No value"}</span>
+            <span className="text-slate-500">{r.band ? BAND_LABEL[r.band] : ""}</span>
+          </div>
+          <div className="mt-0.5 flex items-center justify-between gap-2 text-xs">
+            <span className="truncate text-slate-600">{r.owner ?? "No owner"}</span>
+            {openBid ? (
+              <span className={left < 0 ? "font-semibold text-red-600" : left <= 7 ? "font-semibold text-amber-700" : "text-slate-500"}>
+                {left < 0 ? `${-left}d past` : left === 0 ? "Closes today" : `Closes in ${left}d`}
+              </span>
+            ) : (
+              <span className="text-slate-500">{r.closedAt ? `Closed ${fmtPlainDate(r.closedAt.toISOString().slice(0, 10))}` : ""}</span>
+            )}
+          </div>
+        </>
+      ),
+    };
+  });
 
   return (
     <>
@@ -194,6 +254,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         subtitle="Enquiries and tenders, from enquiry to won or lost. Values in USD."
         actions={
           <>
+            <ViewSwitch list={href(stageFilter)} board={href("OPEN", "board")} active={board ? "board" : "list"} />
             {isAdmin(me) && (
               <Link href="/bids/dashboard" className="btn-secondary">
                 Dashboard
@@ -284,6 +345,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
           {from && to ? `from ${fmtPlainDate(from)} to ${fmtPlainDate(to)}` : from ? `on or after ${fmtPlainDate(from)}` : `up to ${fmtPlainDate(to)}`}.
         </p>
       )}
+      {!board && (
       <div className="mb-3 flex flex-wrap gap-1.5 text-sm">
         {["OPEN", ...OPEN_BID_STAGES, "WON", "LOST", "CANCELLED", "DECLINED", "CLOSED", "ALL"].map((s) => {
           const single = BID_STAGES.includes(s as BidStage);
@@ -303,10 +365,11 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         })}
         <span className="self-center text-xs text-slate-400">Pick several stages to see them together</span>
       </div>
+      )}
 
       <FilterBar
-        keep={{ stage: sp.stage, mine: sp.mine === "1" ? "1" : undefined }}
-        clearHref={stageFilter === "OPEN" ? "/bids" : `/bids?stage=${stageFilter}`}
+        keep={{ stage: board ? undefined : sp.stage, mine: sp.mine === "1" ? "1" : undefined, view: board ? "board" : undefined }}
+        clearHref={board ? "/bids?view=board" : stageFilter === "OPEN" ? "/bids" : `/bids?stage=${stageFilter}`}
         active={countActive(sp, ["q", "bu", "owner", "client", "from", "to", "conf"])}
       >
         <FilterField label="Search" size="lg">
@@ -371,6 +434,14 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         </FilterField>
       </FilterBar>
 
+      {board ? (
+        <>
+          <p className="mb-2 text-xs text-slate-500">
+            Open bids, and bids won or lost {from || to ? "in the period" : `in the last ${BOARD_CLOSED_DAYS} days`}. Drag a card to change its stage (bids you can edit). Cancelled and declined bids are in the list.
+          </p>
+          <StageBoard kind="bid" columns={BOARD_STAGES.map((st) => ({ key: st, label: BID_STAGE_LABEL[st] }))} cards={cards} />
+        </>
+      ) : (
       <div className="card overflow-x-auto">
         {shown.length === 0 ? (
           <Empty>
@@ -444,6 +515,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
           </table>
         )}
       </div>
+      )}
     </>
   );
 }
