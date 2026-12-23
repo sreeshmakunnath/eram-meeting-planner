@@ -43,7 +43,7 @@ function Tile({ label, value, href }: { label: string; value: number | string; h
 const count = sql<number>`count(*)`.mapWith(Number);
 const m = schema.meetings;
 
-export default async function Dashboard(props: { searchParams: Promise<{ denied?: string; tab?: string; bu?: string }> }) {
+export default async function Dashboard(props: { searchParams: Promise<{ denied?: string; tab?: string; bu?: string; batch?: string }> }) {
   const searchParams = await props.searchParams;
   const me = await requireUser();
   const admin = isAdmin(me);
@@ -67,7 +67,7 @@ export default async function Dashboard(props: { searchParams: Promise<{ denied?
           ]}
         />
       )}
-      {tab === "org" ? <OrgOverview me={me} bu={searchParams.bu} /> : tab === "clients" ? <ClientsOverview me={me} bu={searchParams.bu} /> : <MyWork me={me} />}
+      {tab === "org" ? <OrgOverview me={me} bu={searchParams.bu} /> : tab === "clients" ? <ClientsOverview me={me} bu={searchParams.bu} batch={searchParams.batch} /> : <MyWork me={me} />}
     </>
   );
 }

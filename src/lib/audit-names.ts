@@ -1,5 +1,6 @@
 import { inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { BD_STAGE_LABELS } from "@/lib/queries";
 
 /** Which kind of record an id in an audit entry's details points at, by detail key. */
 const DETAIL_KIND: Record<string, Kind> = {
@@ -35,7 +36,7 @@ export const RECORD_HREF: Partial<Record<string, (id: number) => string>> = {
   task: (id) => `/tasks/${id}`,
 };
 
-export type AuditEntry = { entity: string; entityId: number | null; details: unknown };
+export type AuditEntry = { entity: string; entityId: number | null; details: unknown; action?: string };
 
 /**
  * Looks up the names behind an audit page's ids (the record itself and ids inside its details) in one query per
@@ -69,10 +70,20 @@ export async function auditNames(entries: AuditEntry[]) {
     details(e: AuditEntry): [string, string][] {
       return Object.entries((e.details ?? {}) as Record<string, unknown>)
         .filter(([key, v]) => !(key === "name" && "contactId" in ((e.details ?? {}) as object) && typeof v === "string")) // contactId already names it
+        .map(([key, v]): [string, unknown] => [key, v === null && e.action === "CLIENT_STAGE_CHANGED" && (key === "from" || key === "to") ? "Not set" : v])
         .filter(([, v]) => v !== null && v !== undefined && !(Array.isArray(v) && v.length === 0))
         .map(([key, v]) => {
           const kind = DETAIL_KIND[key];
-          const show = (x: unknown) => (kind && typeof x === "number" ? (names.get(`${kind}:${x}`) ?? `#${x} (deleted)`) : typeof x === "object" ? JSON.stringify(x) : String(x));
+          // A BD phase change names the phases ("Phase 2 – Qualified pipeline", not QUALIFIED)
+          const phase = e.action === "CLIENT_STAGE_CHANGED" && (key === "from" || key === "to");
+          const show = (x: unknown) =>
+            phase && typeof x === "string"
+              ? (BD_STAGE_LABELS[x] ?? x)
+              : kind && typeof x === "number"
+                ? (names.get(`${kind}:${x}`) ?? `#${x} (deleted)`)
+                : typeof x === "object"
+                  ? JSON.stringify(x)
+                  : String(x);
           return [labelOf(key), Array.isArray(v) ? v.map(show).join(", ") : show(v)];
         });
     },

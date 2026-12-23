@@ -10,9 +10,9 @@ import { canApproveClient, canManageClient, canManageContact, canSeeClient, isAc
 import { isAdmin, isSuperAdmin, requireAdmin, requireSuperAdmin, requireUser, type SessionUser } from "@/lib/auth";
 import { FormError, int, ints, isEmail, req, str, toFormError } from "@/lib/form";
 import { assertClientName, clientNameMatches, type ClientNameMatches } from "@/lib/client-names";
-import { BD_STAGES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/queries";
+import { BD_STAGE_LABELS, BD_STAGES, CLIENT_STATUSES, CLIENT_TYPES } from "@/lib/queries";
 import { normalizeIndustry } from "@/lib/industries";
-import { systemLogClientAdded } from "@/lib/system-log";
+import { systemLogClientAdded, systemLogClientStage } from "@/lib/system-log";
 import { notifyClientDecision, notifyClientPending } from "@/lib/client-approval";
 import { normalizeCountry } from "@/lib/countries";
 
@@ -101,6 +101,8 @@ export async function saveClient(_: ActionState, fd: FormData): Promise<ActionSt
         changed,
         ...(moved ? { businessUnit: { from: before.businessUnitId, to: businessUnitId } } : {}),
       });
+      // A BD phase change is also logged on its own, with the old and new phase, as on the Client status report
+      if ((data.bdStage ?? null) !== (before.bdStage ?? null)) await logStageChange(me.id, id, data.name, before.bdStage, data.bdStage ?? null);
     } else {
       const businessUnitId = await pickedUnit(me, fd);
       data.name = await assertClientName(data.name, { buId: businessUnitId, confirmed });
@@ -273,6 +275,12 @@ export async function restoreContact(clientId: number, contactId: number) {
   revalidatePath(`/clients/${clientId}`);
 }
 
+/** The audit entry and the person's daily log line for a BD phase change. */
+async function logStageChange(userId: number, clientId: number, name: string, from: string | null, to: string | null) {
+  await audit(userId, "CLIENT_STAGE_CHANGED", "client", clientId, { name, from, to });
+  await systemLogClientStage(clientId, userId, name, from, to, BD_STAGE_LABELS);
+}
+
 /** Inline BD stage change from the client status board (anyone who can see the client, like the edit form). */
 export async function updateBdStage(clientId: number, fd: FormData) {
   const me = await requireUser();
@@ -280,9 +288,11 @@ export async function updateBdStage(clientId: number, fd: FormData) {
   if (!client || !(await canSeeClient(me, clientId))) return;
   const v = str(fd, "bdStage") as (typeof BD_STAGES)[number] | null;
   const bdStage = v && BD_STAGES.includes(v) ? v : null;
-  await db.update(schema.clients).set({ bdStage }).where(eq(schema.clients.id, clientId));
-  await audit(me.id, "CLIENT_STAGE_CHANGED", "client", clientId, { from: client.bdStage, to: bdStage });
+  if (bdStage === client.bdStage) return;
+  await db.update(schema.clients).set({ bdStage, updatedAt: new Date() }).where(eq(schema.clients.id, clientId));
+  await logStageChange(me.id, clientId, client.name, client.bdStage, bdStage);
   revalidatePath("/reports/client-status");
+  revalidatePath("/clients");
 }
 
 /**

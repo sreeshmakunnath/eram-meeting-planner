@@ -800,6 +800,7 @@ export const activityTypeEnum = pgEnum("activity_type", [
   "MEETING",
   "TASK",
   "CLIENT_ADDED",
+  "CLIENT_STAGE",
 ]);
 
 /** One entry in a person's daily log. Owner-only edits for 7 days after it was written; then it's locked. */

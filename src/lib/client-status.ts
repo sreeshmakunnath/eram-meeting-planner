@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { lastActivitySql, vendorRegisteredSql, vendorRegStartedSql } from "@/lib/client-tags";
 import { db, schema } from "@/db";
 import { clientVisibleTo } from "./access";
@@ -40,6 +40,7 @@ export async function clientStatusRows(me: SessionUser) {
         city: schema.clients.city,
         type: schema.clients.type,
         bdStage: schema.clients.bdStage,
+        targetBatch: sql<string | null>`nullif(trim(${schema.clients.targetBatch}), '')`,
         status: schema.clients.status,
         businessUnitId: schema.clients.businessUnitId,
         ownerId: schema.clients.accountOwnerId,

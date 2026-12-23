@@ -140,6 +140,18 @@ export async function systemLogAttendance(meetingId: number, attendedUserIds: nu
 }
 
 // ---------- clients ----------
+/** A client moved to another BD phase (once per client, phase and day, so flipping back and forth doesn't flood the log). */
+export async function systemLogClientStage(clientId: number, userId: number, name: string, from: string | null, to: string | null, labels: Record<string, string>) {
+  const text = (s: string | null) => (s ? (labels[s] ?? s) : "no phase");
+  await add({
+    userId,
+    key: `client:${clientId}:stage:${to ?? "none"}:${riyadhDay()}`,
+    type: "CLIENT_STAGE",
+    description: `Moved ${name} to ${text(to)} (from ${text(from)})`,
+    clientId,
+  });
+}
+
 export async function systemLogClientAdded(clientId: number, userId: number, name: string, from?: string, conn: Db = db) {
   await add({ userId, key: `client:${clientId}:added`, type: "CLIENT_ADDED", description: `Added client: ${name}${from ? ` (${from})` : ""}`, clientId }, conn);
 }

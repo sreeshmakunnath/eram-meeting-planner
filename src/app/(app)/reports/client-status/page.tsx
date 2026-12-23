@@ -13,7 +13,7 @@ import { LastActivity } from "@/components/last-activity";
 import { fmtDay, fmtPlainDate, STATUS_LABEL } from "@/lib/meetings";
 import { BD_STAGE_LABELS, BD_STAGES } from "@/lib/queries";
 
-type Search = { flag?: string; stage?: string; owner?: string; q?: string; bu?: string; page?: string; all?: string };
+type Search = { flag?: string; stage?: string; owner?: string; q?: string; bu?: string; batch?: string; page?: string; all?: string };
 const FLAG_ORDER: Flag[] = ["OVERDUE", "TO_SCHEDULE", "BOOKED", "NO_NEXT_STEP", "NO_MEETING"];
 
 export default async function ClientStatusPage(props: { searchParams: Promise<Search> }) {
@@ -23,10 +23,12 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
   const [scoped, units] = await Promise.all([clientStatusRows(scopeToBu(me, buId) ?? me), selectableBus(me)]); // an Admin's ?bu= sees the unit as its Admins do
   const all = buId ? scoped.filter((r) => r.businessUnitId === buId) : scoped;
   const owners = [...new Map(all.filter((r) => r.ownerId).map((r) => [r.ownerId!, r.owner!])).entries()];
+  const batches = [...new Set(all.map((r) => r.targetBatch).filter((b): b is string => !!b))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const rows = all
     .filter((r) => !searchParams.flag || r.flag === searchParams.flag)
     .filter((r) => !searchParams.stage || r.bdStage === searchParams.stage)
     .filter((r) => !searchParams.owner || String(r.ownerId) === searchParams.owner)
+    .filter((r) => !searchParams.batch || (searchParams.batch === "-" ? !r.targetBatch : r.targetBatch === searchParams.batch))
     .filter((r) => !searchParams.q || r.name.toLowerCase().includes(searchParams.q.toLowerCase()))
     .sort((a, b) => FLAG_ORDER.indexOf(a.flag) - FLAG_ORDER.indexOf(b.flag) || a.name.localeCompare(b.name));
   const pg = pageOf(searchParams.all ? "all" : searchParams.page, rows.length);
@@ -63,7 +65,7 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
 <FilterBar
         keep={{ flag: searchParams.flag, bu: units.length > 1 ? undefined : searchParams.bu }}
         clearHref="/reports/client-status"
-        active={countActive(searchParams, ["q", "stage", "owner", ...(units.length > 1 ? ["bu"] : [])])}
+        active={countActive(searchParams, ["q", "stage", "owner", "batch", ...(units.length > 1 ? ["bu"] : [])])}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={searchParams.q} placeholder="Client name" className="input" />
@@ -100,6 +102,17 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
             ))}
           </select>
         </FilterField>
+        <FilterField label="Target batch" size="sm">
+          <select name="batch" defaultValue={searchParams.batch ?? ""} className="input">
+            <option value="">Any</option>
+            {batches.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+            <option value="-">No batch</option>
+          </select>
+        </FilterField>
       </FilterBar>
 
       <div className="card overflow-x-auto">
@@ -129,6 +142,11 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
                         {r.name}
                       </Link>
                       <ClientTags vendorCode={r.vendorCode} vendorReg={r.vendorReg} />
+                      {r.targetBatch && (
+                        <span className="ml-1">
+                          <Badge tone="navy">{r.targetBatch}</Badge>
+                        </span>
+                      )}
                       <div className="text-xs text-slate-500">
                         {r.location}
                         {r.owner ? ` · ${r.owner}` : ""}

@@ -657,6 +657,10 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
                       </div>
                       {a.action === "CLIENT_APPROVED" ? (
                         <ApprovalNote details={a.details} />
+                      ) : a.action === "CLIENT_STAGE_CHANGED" ? (
+                        <div className="mt-1 text-xs text-slate-600">
+                          BD phase: {phaseName((a.details as { from?: string | null })?.from)} → <b>{phaseName((a.details as { to?: string | null })?.to)}</b>
+                        </div>
                       ) : (
                         a.details != null && <div className="mt-1 font-mono text-xs text-slate-500">{JSON.stringify(a.details)}</div>
                       )}
@@ -671,3 +675,5 @@ export default async function ClientPage(props: { params: Promise<{ id: string }
     </>
   );
 }
+
+const phaseName = (s: string | null | undefined) => (s ? (BD_STAGE_LABELS[s] ?? s) : "Not set");

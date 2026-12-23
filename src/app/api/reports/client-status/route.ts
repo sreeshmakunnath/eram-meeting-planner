@@ -15,6 +15,7 @@ export async function GET(req: Request) {
     .filter((r) => !p.get("flag")|| r.flag === p.get("flag"))
     .filter((r) => !p.get("stage") || r.bdStage === p.get("stage"))
     .filter((r) => !p.get("owner") || String(r.ownerId) === p.get("owner"))
+    .filter((r) => !p.get("batch") || (p.get("batch") === "-" ? !r.targetBatch : r.targetBatch === p.get("batch")))
     .filter((r) => !p.get("q") || r.name.toLowerCase().includes(p.get("q")!.toLowerCase()));
   const buf = await buildWorkbook({
     sheet: "Client Status",
@@ -25,6 +26,7 @@ export async function GET(req: Request) {
       { header: "Country / Location", width: 20 },
       { header: "Account Owner", width: 20 },
       { header: "BD Stage", width: 14 },
+      { header: "Target Batch", width: 12 },
       { header: "Vendor Registration", width: 18 },
       { header: "Status", width: 20 },
       { header: "Priority", width: 10 },
@@ -44,6 +46,7 @@ export async function GET(req: Request) {
       r.location,
       r.owner,
       r.bdStage ? BD_STAGE_LABELS[r.bdStage] : null,
+      r.targetBatch,
       r.vendorCode == null ? null : r.vendorCode ? `Registered (${r.vendorCode})` : "Registered",
       FLAGS[r.flag].label,
       r.priority ? PRIORITY_LABEL[r.priority] : null,

@@ -41,6 +41,7 @@ export async function clientOverview(viewer: SessionUser) {
       industry: c.industry,
       territory: sql<string | null>`nullif(trim(${c.territory}), '')`,
       stage: c.bdStage,
+      batch: sql<string | null>`nullif(trim(${c.targetBatch}), '')`,
       ownerId: c.accountOwnerId,
       owner: schema.users.fullName,
       open: sql<number>`coalesce(${bidsByClient.open}, 0)`.mapWith(Number),
@@ -91,7 +92,7 @@ export async function vendorRegOverview(viewer: SessionUser) {
   const vr = schema.vendorRegistrations;
   const c = schema.clients;
   return db
-    .select({ id: vr.id, status: vr.status, dueDate: vr.dueDate, assigneeId: vr.assigneeId, assignee: schema.users.fullName })
+    .select({ id: vr.id, clientId: vr.clientId, status: vr.status, dueDate: vr.dueDate, assigneeId: vr.assigneeId, assignee: schema.users.fullName })
     .from(vr)
     .innerJoin(c, eq(vr.clientId, c.id))
     .leftJoin(schema.users, eq(vr.assigneeId, schema.users.id))

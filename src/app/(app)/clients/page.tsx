@@ -12,7 +12,7 @@ import { pageHref, pageOf, Pager } from "@/components/pager";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
 import { activeUsers, BD_STAGE_LABELS, BD_STAGES, CLIENT_TYPES, importOptions, INDUSTRIES, territoryOptions, UPLOAD_KIND_LABEL, uploadTouchesClient } from "@/lib/queries";
 
-type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string; page?: string; activity?: string };
+type Search = { q?: string; type?: string; stage?: string; owner?: string; status?: string; country?: string; bu?: string; territory?: string; industry?: string; import?: string; page?: string; activity?: string; batch?: string };
 
 export default async function ClientsPage(props: { searchParams: Promise<Search> }) {
   const searchParams = await props.searchParams;
@@ -36,6 +36,8 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   else if (searchParams.industry) where.push(sql`lower(trim(${clients.industry})) = lower(${searchParams.industry.trim()})`);
   if (searchParams.territory === "-") where.push(sql`coalesce(trim(${clients.territory}), '') = ''`);
   else if (searchParams.territory) where.push(sql`lower(trim(${clients.territory})) = lower(${searchParams.territory.trim()})`);
+  if (searchParams.batch === "-") where.push(sql`coalesce(trim(${clients.targetBatch}), '') = ''`);
+  else if (searchParams.batch) where.push(sql`trim(${clients.targetBatch}) = ${searchParams.batch.trim()}`);
   // Upload: the clients a bulk upload added or changed
   const importId = Number(searchParams.import) || 0;
   if (importId) where.push(uploadTouchesClient(importId, sql`${clients.id}`));
@@ -58,7 +60,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
   const filter = where.length ? and(...where) : undefined;
   const [{ total }] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) }).from(clients).where(filter);
   const pg = pageOf(searchParams.page, total);
-  const [rows, owners, [{ pending }], bus, territories, uploads, countries] = await Promise.all([
+  const [rows, owners, [{ pending }], bus, territories, uploads, countries, batches] = await Promise.all([
     db
       .select({
         id: clients.id,
@@ -104,6 +106,12 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       .where(visible)
       .groupBy(clients.country)
       .orderBy(asc(clients.country)),
+    // Target batches of the clients this person can see, for the filter
+    db
+      .selectDistinct({ b: sql<string>`trim(${clients.targetBatch})` })
+      .from(clients)
+      .where(and(visible, sql`coalesce(trim(${clients.targetBatch}), '') <> ''`))
+      .then((r) => r.map((x) => x.b).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))),
   ]);
 
   const csv = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "page") as [string, string][]).toString();
@@ -141,7 +149,7 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
       )}
 <FilterBar
         clearHref="/clients"
-        active={countActive(searchParams, ["q", "bu", "country", "industry", "territory", "type", "stage", "owner", "activity", "status", "import"], { status: importId ? "ALL" : "ACTIVE" })}
+        active={countActive(searchParams, ["q", "bu", "country", "industry", "territory", "type", "stage", "batch", "owner", "activity", "status", "import"], { status: importId ? "ALL" : "ACTIVE" })}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={searchParams.q} placeholder="Name, short code or city" className="input" />
@@ -226,6 +234,20 @@ export default async function ClientsPage(props: { searchParams: Promise<Search>
             <option value="-">Not set</option>
           </select>
         </FilterField>
+        {(batches.length > 0 || searchParams.batch) && (
+          <FilterField label="Target batch" size="sm">
+            <select name="batch" defaultValue={searchParams.batch ?? ""} className="input">
+              <option value="">Any</option>
+              {batches.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+              {searchParams.batch && searchParams.batch !== "-" && !batches.includes(searchParams.batch) && <option value={searchParams.batch}>{searchParams.batch}</option>}
+              <option value="-">No batch</option>
+            </select>
+          </FilterField>
+        )}
         <FilterField label="Account owner">
           <select name="owner" defaultValue={searchParams.owner ?? ""} className="input">
             <option value="">Anyone</option>

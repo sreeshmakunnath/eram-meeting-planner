@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AutoSubmitSelect } from "@/components/auto-submit-select";
-import { Donut, HeatTable, KpiTile } from "@/components/dashboard-charts";
+import { Donut, HeatTable, KpiTile, OrderedBars } from "@/components/dashboard-charts";
 import { scopeToBu, selectableBus } from "@/lib/access";
 import { isSuperAdmin, type SessionUser } from "@/lib/auth";
 import { usdShort } from "@/lib/bids";
@@ -23,16 +23,36 @@ const PHASE_SHORT: Record<string, string> = {
 };
 
 /** Admin dashboard tab: every current client (not inactive) by unit, sector, territory and phase, with bids. */
-export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string }) {
+export async function ClientsOverview({ me, bu, batch: rawBatch }: { me: SessionUser; bu?: string; batch?: string }) {
   const units = await selectableBus(me);
   const scoped = scopeToBu(me, Number(bu));
   const viewer = scoped ?? me;
   const unit = scoped ? units.find((u) => u.id === scoped.buIds[0]) : undefined;
-  const [rows, regs] = await Promise.all([clientOverview(viewer), vendorRegOverview(viewer)]);
+  const [allRows, allRegs] = await Promise.all([clientOverview(viewer), vendorRegOverview(viewer)]);
 
-  // Client list links: current clients (active and pending), in the picked unit
+  // Target batch: "-" = clients without one. Picking one narrows the whole tab to its clients.
+  const batches = [...new Set(allRows.map((r) => r.batch).filter((b): b is string => !!b))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const batch = rawBatch === "-" || (rawBatch && batches.includes(rawBatch)) ? rawBatch : undefined;
+  const inBatch = (b: string | null) => !batch || (batch === "-" ? !b : b === batch);
+  const rows = allRows.filter((r) => inBatch(r.batch));
+  const batchClientIds = new Set(rows.map((r) => r.id));
+  const regs = batch ? allRegs.filter((r) => batchClientIds.has(r.clientId)) : allRegs;
+
+  // Client list links: current clients (active and pending), in the picked unit and batch
   const list = (params: Record<string, string>) =>
-    `/clients?${new URLSearchParams({ status: "CURRENT", ...(scoped ? { bu: String(scoped.buIds[0]) } : {}), ...params })}`;
+    `/clients?${new URLSearchParams({ status: "CURRENT", ...(scoped ? { bu: String(scoped.buIds[0]) } : {}), ...(batch ? { batch } : {}), ...params })}`;
+  const overviewHref = (b?: string) => `/?${new URLSearchParams({ tab: "clients", ...(scoped ? { bu: String(scoped.buIds[0]) } : {}), ...(b ? { batch: b } : {}) })}`;
+  // Clients per target batch, by BD phase (only when no batch is picked)
+  const batchRows = batch
+    ? []
+    : [...batches, "-"]
+        .map((b) => {
+          const mine = allRows.filter((r) => (b === "-" ? !r.batch : r.batch === b));
+          const counts: Record<string, number> = {};
+          for (const r of mine) counts[r.stage ?? "-"] = (counts[r.stage ?? "-"] ?? 0) + 1;
+          return { key: b, label: b === "-" ? "No batch" : b, href: overviewHref(b), muted: b === "-", counts, open: mine.reduce((a, r) => a + r.open, 0), openValue: mine.reduce((a, r) => a + r.openValue, 0), n: mine.length };
+        })
+        .filter((r) => r.n > 0);
   const total = groupClients(rows, () => "all")[0];
   const decided = (total?.won ?? 0) + (total?.lost ?? 0);
   const byUnit = groupClients(rows, (r) => String(r.unitId)).map((g) => ({ ...g, label: rows.find((r) => String(r.unitId) === g.key)!.unit }));
@@ -91,22 +111,69 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
 
   return (
     <>
-      {units.length > 1 && (
+      {(units.length > 1 || batches.length > 0) && (
         <form className="mb-4 flex flex-wrap items-center gap-3">
           <input type="hidden" name="tab" value="clients" />
-          <label htmlFor="bu" className="text-sm font-semibold text-navy">
-            Business unit
-          </label>
-          <AutoSubmitSelect id="bu" name="bu" defaultValue={scoped ? String(scoped.buIds[0]) : ""} className="input w-auto min-w-[14rem]">
-            <option value="">{isSuperAdmin(me) ? "All business units" : "All my business units"}</option>
-            {units.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </AutoSubmitSelect>
-          {unit && <span className="text-sm text-slate-500">Clients and bids of {unit.name} only.</span>}
+          {units.length > 1 && (
+            <>
+              <label htmlFor="bu" className="text-sm font-semibold text-navy">
+                Business unit
+              </label>
+              <AutoSubmitSelect id="bu" name="bu" defaultValue={scoped ? String(scoped.buIds[0]) : ""} className="input w-auto min-w-[14rem]">
+                <option value="">{isSuperAdmin(me) ? "All business units" : "All my business units"}</option>
+                {units.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </AutoSubmitSelect>
+            </>
+          )}
+          {units.length <= 1 && scoped && <input type="hidden" name="bu" value={scoped.buIds[0]} />}
+          {batches.length > 0 && (
+            <>
+              <label htmlFor="batch" className="text-sm font-semibold text-navy">
+                Target batch
+              </label>
+              <AutoSubmitSelect id="batch" name="batch" defaultValue={batch ?? ""} className="input w-auto min-w-[10rem]">
+                <option value="">All batches</option>
+                {batches.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+                <option value="-">No batch</option>
+              </AutoSubmitSelect>
+            </>
+          )}
+          {(unit || batch) && (
+            <span className="text-sm text-slate-500">
+              {[unit ? `${unit.name} only` : null, batch ? `${batch === "-" ? "clients without a target batch" : batch} only` : null].filter(Boolean).join(" · ")}.
+            </span>
+          )}
         </form>
+      )}
+
+      {batch && (
+        <section className="card mb-4 p-4">
+          <div className="mb-3 flex items-baseline justify-between gap-3">
+            <h3 className="font-semibold text-navy">
+              {batch === "-" ? "Clients without a target batch" : `${batch}`}: progress by BD phase
+            </h3>
+            <span className="text-xs text-slate-500">
+              {rows.length} client{rows.length === 1 ? "" : "s"}
+              {rows.length > 0 &&
+                ` · ${Math.round((100 * rows.filter((r) => r.stage && r.stage !== "NOT_STARTED" && r.stage !== "LOST_ON_HOLD").length) / rows.length)}% under way (Phase 1–4)`}{" "}
+              ·{" "}
+              <Link href={overviewHref()} className="link">
+                All batches
+              </Link>
+            </span>
+          </div>
+          <OrderedBars
+            items={[...BD_STAGES.map((s) => ({ key: s, label: BD_STAGE_LABELS[s], n: rows.filter((r) => r.stage === s).length, href: list({ stage: s }) })), { key: "-", label: "Phase not set", n: rows.filter((r) => !r.stage).length, href: list({ stage: "-" }) }]}
+          />
+        </section>
       )}
 
       <div className="mb-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -247,6 +314,24 @@ export async function ClientsOverview({ me, bu }: { me: SessionUser; bu?: string
           )}
         </section>
       </div>
+
+      {batchRows.length > 0 && (
+        <section className="card mb-4 p-4">
+          <div className="mb-2 flex items-baseline justify-between">
+            <h3 className="font-semibold text-navy">Clients by target batch and phase</h3>
+            <span className="text-xs text-slate-500">Click a batch to see only its progress · click a number for the clients · darker = more</span>
+          </div>
+          <HeatTable
+            columns={[...BD_STAGES.map((st) => ({ key: st, label: PHASE_SHORT[st], title: BD_STAGE_LABELS[st] })), { key: "-", label: "No phase" }]}
+            rows={batchRows}
+            cellHref={(b, stage) => list({ batch: b, stage })}
+            extra={[
+              { label: "Open bids", value: (k) => { const n = batchRows.find((r) => r.key === k)?.open ?? 0; return n ? { text: String(n) } : null; } },
+              { label: "Pipeline", value: (k) => { const v = batchRows.find((r) => r.key === k)?.openValue ?? 0; return v ? { text: usdShort(v) } : null; } },
+            ]}
+          />
+        </section>
+      )}
 
       <section className="card mb-4 p-4">
         <div className="mb-2 flex items-baseline justify-between">
