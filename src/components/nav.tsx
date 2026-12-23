@@ -1,7 +1,6 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { signOut } from "next-auth/react";
 import { useEffect, useState } from "react";
 import { Logo } from "./logo";
 
@@ -9,14 +8,12 @@ type Item = { href: string; label: string; soon?: string; badge?: number };
 type Section = { key: string; title?: string; items: Item[] };
 
 export function Sidebar({
-  name,
   role,
   unread: initialUnread = 0,
   vendorApps: initialVendorApps = 0,
   approvals: initialApprovals = 0,
   docApprovals = false,
 }: {
-  name: string;
   role: "SUPER_ADMIN" | "ADMIN" | "USER";
   unread?: number;
   /** Vendor applications waiting for me: new ones in my units (Admins) and open ones assigned to me. */
@@ -250,15 +247,6 @@ export function Sidebar({
           );
         })}
       </nav>
-      <div className={`border-t border-white/10 px-5 py-4 text-sm ${open ? "block" : "hidden"} md:block`}>
-        <Link href="/profile" className="block font-semibold hover:underline">
-          {name}
-        </Link>
-        <div className="text-xs text-white/60">{role === "SUPER_ADMIN" ? "Super Admin" : role === "ADMIN" ? "Admin" : "User"}</div>
-        <button onClick={() => signOut({ callbackUrl: "/login" })} className="mt-3 text-xs text-white/70 hover:text-white">
-          Sign out
-        </button>
-      </div>
     </aside>
   );
 }
