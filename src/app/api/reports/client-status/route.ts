@@ -13,7 +13,7 @@ export async function GET(req: Request) {
   const rows = (await clientStatusRows(scopeToBu(session.user, Number(p.get("bu"))) ?? session.user))
     .filter((r) => !Number(p.get("bu")) || r.businessUnitId === Number(p.get("bu")))
     .filter((r) => !p.get("flag")|| r.flag === p.get("flag"))
-    .filter((r) => !p.get("stage") || r.bdStage === p.get("stage"))
+    .filter((r) => !p.get("stage") || (p.get("stage") === "-" ? !r.bdStage : r.bdStage === p.get("stage")))
     .filter((r) => !p.get("owner") || String(r.ownerId) === p.get("owner"))
     .filter((r) => !p.get("batch") || (p.get("batch") === "-" ? !r.targetBatch : r.targetBatch === p.get("batch")))
     .filter((r) => !p.get("q") || r.name.toLowerCase().includes(p.get("q")!.toLowerCase()));

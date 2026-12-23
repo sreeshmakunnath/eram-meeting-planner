@@ -12,6 +12,18 @@ import { ClientTags } from "@/components/client-tags";
 import { LastActivity } from "@/components/last-activity";
 import { fmtDay, fmtPlainDate, STATUS_LABEL } from "@/lib/meetings";
 import { BD_STAGE_LABELS, BD_STAGES } from "@/lib/queries";
+import { BatchProgressChart, type PhaseKey, type ProgressBatch } from "@/components/batch-progress-chart";
+
+/** BD phases in the batch chart: short names, and blues that darken as a client moves through Phase 1–4. */
+const PHASES: PhaseKey[] = [
+  { key: "NOT_STARTED", label: "Not started", title: BD_STAGE_LABELS.NOT_STARTED, color: "#cbd5e1" },
+  { key: "INTRODUCTION", label: "Ph 1 Intro & PQ", title: BD_STAGE_LABELS.INTRODUCTION, color: "#b3d3f6" },
+  { key: "QUALIFIED", label: "Ph 2 Qualified", title: BD_STAGE_LABELS.QUALIFIED, color: "#5f9de6" },
+  { key: "TENDERING", label: "Ph 3 Tendering", title: BD_STAGE_LABELS.TENDERING, color: "#2463c2" },
+  { key: "AWARDED", label: "Ph 4 Awarded", title: BD_STAGE_LABELS.AWARDED, color: "#0d2f6c" },
+  { key: "LOST_ON_HOLD", label: "Lost / hold", title: BD_STAGE_LABELS.LOST_ON_HOLD, color: "#64748b" },
+  { key: "-", label: "Phase not set", title: "Phase not set", color: "#e9edf2" },
+];
 
 type Search = { flag?: string; stage?: string; owner?: string; q?: string; bu?: string; batch?: string; page?: string; all?: string };
 const FLAG_ORDER: Flag[] = ["OVERDUE", "TO_SCHEDULE", "BOOKED", "NO_NEXT_STEP", "NO_MEETING"];
@@ -26,12 +38,34 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
   const batches = [...new Set(all.map((r) => r.targetBatch).filter((b): b is string => !!b))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const rows = all
     .filter((r) => !searchParams.flag || r.flag === searchParams.flag)
-    .filter((r) => !searchParams.stage || r.bdStage === searchParams.stage)
+    .filter((r) => !searchParams.stage || (searchParams.stage === "-" ? !r.bdStage : r.bdStage === searchParams.stage))
     .filter((r) => !searchParams.owner || String(r.ownerId) === searchParams.owner)
     .filter((r) => !searchParams.batch || (searchParams.batch === "-" ? !r.targetBatch : r.targetBatch === searchParams.batch))
     .filter((r) => !searchParams.q || r.name.toLowerCase().includes(searchParams.q.toLowerCase()))
     .sort((a, b) => FLAG_ORDER.indexOf(a.flag) - FLAG_ORDER.indexOf(b.flag) || a.name.localeCompare(b.name));
   const pg = pageOf(searchParams.all ? "all" : searchParams.page, rows.length);
+  // Target batches (of the clients the filters leave), each with its account owners, counted by BD phase
+  const tally = (list: typeof rows) => {
+    const c: Record<string, number> = {};
+    for (const r of list) c[r.bdStage ?? "-"] = (c[r.bdStage ?? "-"] ?? 0) + 1;
+    return c;
+  };
+  const batchKeys = [...new Set(rows.map((r) => r.targetBatch ?? "-"))].sort((a, b) => Number(a === "-") - Number(b === "-") || a.localeCompare(b, undefined, { numeric: true }));
+  const progress: ProgressBatch[] = rows.length
+    ? batchKeys.map((k) => {
+        const mine = rows.filter((r) => (r.targetBatch ?? "-") === k);
+        const byOwner = new Map<string, typeof mine>();
+        for (const r of mine) byOwner.set(r.ownerId ? String(r.ownerId) : "-", [...(byOwner.get(r.ownerId ? String(r.ownerId) : "-") ?? []), r]);
+        return {
+          key: k,
+          label: k === "-" ? "No batch" : k,
+          counts: tally(mine),
+          owners: [...byOwner.entries()]
+            .map(([o, cs]) => ({ key: o, label: o === "-" ? "No account owner" : (cs[0].owner ?? "—"), linkable: o !== "-", counts: tally(cs), n: cs.length }))
+            .sort((a, b) => Number(a.key === "-") - Number(b.key === "-") || b.n - a.n || a.label.localeCompare(b.label)),
+        };
+      })
+    : [];
   const counts = Object.fromEntries(FLAG_ORDER.map((f) => [f, all.filter((r) => r.flag === f).length])) as Record<Flag, number>;
   const qs = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && k !== "page") as [string, string][]).toString();
   const tile = (f: Flag) => {
@@ -90,6 +124,7 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
                 {BD_STAGE_LABELS[s]}
               </option>
             ))}
+            <option value="-">Phase not set</option>
           </select>
         </FilterField>
         <FilterField label="Account owner">
@@ -114,6 +149,22 @@ export default async function ClientStatusPage(props: { searchParams: Promise<Se
           </select>
         </FilterField>
       </FilterBar>
+
+      <section className="card mb-4 p-4">
+          <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-semibold text-navy">Target batch progress</h3>
+            <span className="text-xs text-slate-500">
+              {rows.length} client{rows.length === 1 ? "" : "s"} matching the filters · click a batch for its account owners · click a segment for those clients
+            </span>
+          </div>
+          {progress.length > 0 ? (
+            <BatchProgressChart phases={PHASES} batches={progress} base={qs} />
+          ) : (
+            <p className="text-sm text-slate-500">
+No clients match the filters.
+            </p>
+          )}
+        </section>
 
       <div className="card overflow-x-auto">
         {rows.length === 0 ? (

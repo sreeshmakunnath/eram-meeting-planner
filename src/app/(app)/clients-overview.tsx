@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AutoSubmitSelect } from "@/components/auto-submit-select";
 import { Donut, HeatTable, KpiTile, OrderedBars } from "@/components/dashboard-charts";
+import { BatchPhaseTable } from "@/components/batch-phase-table";
 import { scopeToBu, selectableBus } from "@/lib/access";
 import { isSuperAdmin, type SessionUser } from "@/lib/auth";
 import { usdShort } from "@/lib/bids";
@@ -50,7 +51,32 @@ export async function ClientsOverview({ me, bu, batch: rawBatch }: { me: Session
           const mine = allRows.filter((r) => (b === "-" ? !r.batch : r.batch === b));
           const counts: Record<string, number> = {};
           for (const r of mine) counts[r.stage ?? "-"] = (counts[r.stage ?? "-"] ?? 0) + 1;
-          return { key: b, label: b === "-" ? "No batch" : b, href: overviewHref(b), muted: b === "-", counts, open: mine.reduce((a, r) => a + r.open, 0), openValue: mine.reduce((a, r) => a + r.openValue, 0), n: mine.length };
+          const openValue = mine.reduce((a, r) => a + r.openValue, 0);
+          const hrefs = Object.fromEntries([...BD_STAGES, "-"].map((st) => [st, list({ batch: b, stage: st })]));
+          // The batch's account owners, each with their own phase counts (most clients first, no owner last)
+          const byOwner = new Map<string, typeof mine>();
+          for (const r of mine) {
+            const k = r.ownerId ? String(r.ownerId) : "-";
+            byOwner.set(k, [...(byOwner.get(k) ?? []), r]);
+          }
+          const ownerRows = [...byOwner.entries()]
+            .map(([k, cs]) => {
+              const oc: Record<string, number> = {};
+              for (const r of cs) oc[r.stage ?? "-"] = (oc[r.stage ?? "-"] ?? 0) + 1;
+              const ov = cs.reduce((a, r) => a + r.openValue, 0);
+              return {
+                key: k,
+                label: k === "-" ? "No account owner" : (cs[0].owner ?? "—"),
+                muted: k === "-",
+                counts: oc,
+                // the Clients list can't filter "no owner", so those numbers aren't links
+                hrefs: k === "-" ? {} : Object.fromEntries([...BD_STAGES, "-"].map((st) => [st, list({ batch: b, owner: k, stage: st })])),
+                open: cs.reduce((a, r) => a + r.open, 0),
+                pipeline: ov ? usdShort(ov) : "",
+              };
+            })
+            .sort((x, y) => Number(x.key === "-") - Number(y.key === "-") || Object.values(y.counts).reduce((m, n) => m + n, 0) - Object.values(x.counts).reduce((m, n) => m + n, 0) || x.label.localeCompare(y.label));
+          return { key: b, label: b === "-" ? "No batch" : b, onlyHref: overviewHref(b), muted: b === "-", counts, hrefs: { ...hrefs, all: list({ batch: b }) }, open: mine.reduce((a, r) => a + r.open, 0), pipeline: openValue ? usdShort(openValue) : "", owners: ownerRows, n: mine.length };
         })
         .filter((r) => r.n > 0);
   const total = groupClients(rows, () => "all")[0];
@@ -319,16 +345,11 @@ export async function ClientsOverview({ me, bu, batch: rawBatch }: { me: Session
         <section className="card mb-4 p-4">
           <div className="mb-2 flex items-baseline justify-between">
             <h3 className="font-semibold text-navy">Clients by target batch and phase</h3>
-            <span className="text-xs text-slate-500">Click a batch to see only its progress · click a number for the clients · darker = more</span>
+            <span className="text-xs text-slate-500">Click a batch to see its account owners and their progress · click a number for the clients · darker = more</span>
           </div>
-          <HeatTable
-            columns={[...BD_STAGES.map((st) => ({ key: st, label: PHASE_SHORT[st], title: BD_STAGE_LABELS[st] })), { key: "-", label: "No phase" }]}
+          <BatchPhaseTable
+            columns={[...BD_STAGES.map((st) => ({ key: st, label: PHASE_SHORT[st], title: BD_STAGE_LABELS[st] })), { key: "-", label: "No phase", title: "Phase not set" }]}
             rows={batchRows}
-            cellHref={(b, stage) => list({ batch: b, stage })}
-            extra={[
-              { label: "Open bids", value: (k) => { const n = batchRows.find((r) => r.key === k)?.open ?? 0; return n ? { text: String(n) } : null; } },
-              { label: "Pipeline", value: (k) => { const v = batchRows.find((r) => r.key === k)?.openValue ?? 0; return v ? { text: usdShort(v) } : null; } },
-            ]}
           />
         </section>
       )}
