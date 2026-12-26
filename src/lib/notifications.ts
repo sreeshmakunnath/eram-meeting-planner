@@ -1,5 +1,7 @@
 import { and, count, desc, eq, isNull, lt, isNotNull } from "drizzle-orm";
+import { after } from "next/server";
 import { db, schema } from "@/db";
+import { sendPush } from "@/lib/push";
 
 export type NotificationKind =
   | "MEETING_INVITE"
@@ -46,6 +48,14 @@ export async function notify(userIds: number[], n: { kind: NotificationKind; tit
     );
   } catch (e) {
     console.error("notify failed", n.kind, e);
+    return;
+  }
+  // Also to their phones and browsers, after the response is sent, so the action doesn't wait on the push services.
+  const push = () => sendPush(ids, { title: n.title, body: n.body, href: n.href, tag: n.kind });
+  try {
+    after(push);
+  } catch {
+    await push(); // outside a request (scripts): send it now
   }
 }
 

@@ -358,6 +358,13 @@
       "when": 1798116467694,
       "tag": "0050_approvals_missing_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1798289990643,
+      "tag": "0051_push_subscriptions",
+      "breakpoints": true
     }
   ]
 }

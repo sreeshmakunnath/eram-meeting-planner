@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
+import { turnPushOff } from "./push-client";
 
 const ROLE_LABEL = { SUPER_ADMIN: "Super Admin", ADMIN: "Admin", USER: "User" } as const;
 
@@ -61,7 +62,10 @@ export function UserMenu({ name, email, role }: { name: string; email: string; r
           <Link href="/profile" role="menuitem" className="block px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
             Profile &amp; settings
           </Link>
-          <button type="button" role="menuitem" onClick={() => signOut({ callbackUrl: "/login" })} className="block w-full border-t border-slate-100 px-4 py-2 text-left text-sm text-red-700 hover:bg-red-50">
+          <button type="button" role="menuitem" onClick={async () => {
+              await turnPushOff(); // a shared device stops getting this person's notifications
+              await signOut({ callbackUrl: "/login" });
+            }} className="block w-full border-t border-slate-100 px-4 py-2 text-left text-sm text-red-700 hover:bg-red-50">
             Sign out
           </button>
         </div>

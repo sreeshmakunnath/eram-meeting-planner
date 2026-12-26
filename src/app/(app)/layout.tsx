@@ -1,5 +1,6 @@
 import { Sidebar } from "@/components/nav";
 import { PrintBanner } from "@/components/pdf-export";
+import { PushBanner } from "@/components/push-banner";
 import { UserMenu } from "@/components/user-menu";
 import { requireUser } from "@/lib/auth";
 import { approvalsWaitingCount } from "@/lib/approval-queries";
@@ -22,6 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <UserMenu name={user.name} email={user.email} role={user.role} />
           </div>
           <PrintBanner name={user.name} />
+          <PushBanner unread={unread} />
           {children}
         </div>
       </main>

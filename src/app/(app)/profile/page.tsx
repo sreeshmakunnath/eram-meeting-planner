@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { ActionForm, SubmitButton } from "@/components/action-form";
+import { PushToggle } from "@/components/push-toggle";
 import { Field, PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
 import { changePassword, updateProfile } from "@/lib/actions/auth";
@@ -42,6 +43,7 @@ export default async function ProfilePage() {
           </Field>
           <SubmitButton>Change password</SubmitButton>
         </ActionForm>
+        <PushToggle />
         {docApprovalsEnabled() && (
           <section id="signature" className="card space-y-4 p-6 lg:col-span-2">
             <h2 className="font-semibold text-navy">My signature</h2>

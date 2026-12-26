@@ -231,7 +231,10 @@ export async function setUserStatus(id: number, status: "ACTIVE" | "INACTIVE") {
   await db.update(schema.users).set({ status, updatedById: admin.id }).where(eq(schema.users.id, id));
   await audit(admin.id, status === "ACTIVE" ? "USER_ACTIVATED" : "USER_DEACTIVATED", "user", id);
   if (leftOver.length) await tellUnitsToTransfer(id, leftOver);
-  if (status === "INACTIVE") await db.delete(schema.bidTeam).where(eq(schema.bidTeam.userId, id));
+  if (status === "INACTIVE") {
+    await db.delete(schema.bidTeam).where(eq(schema.bidTeam.userId, id));
+    await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, id)); // their devices stop getting pushes
+  }
   revalidatePath("/admin/users");
   redirect(`/admin/users/${id}?msg=${status === "ACTIVE" ? "activated" : "deactivated"}`);
 }
