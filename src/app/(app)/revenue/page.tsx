@@ -9,7 +9,7 @@ import { addUnitDocument, deleteUnitDocument, saveRevenue } from "@/lib/actions/
 import { isSuperAdmin, requireAdmin } from "@/lib/auth";
 import { usd } from "@/lib/bids";
 import { MONTH_NAMES, MONTHS, UNIT_DOC_KIND_LABEL, UNIT_DOC_KINDS, type UnitDocKind } from "@/lib/revenue-labels";
-import { lastOpenMonth, monthsDone, pctText, pctTone, pickYear, revenueByUnit, revenueUnits, unitTargets, unitYearFigures, yearOptions } from "@/lib/targets";
+import { type QuarterRow, lastOpenMonth, monthsDone, pctText, pctTone, pickYear, quarterFigures, revenueByUnit, revenueUnits, unitTargets, unitYearFigures, yearOptions } from "@/lib/targets";
 import { UnitDocForm } from "./doc-form";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +42,7 @@ export default async function RevenuePage(props: { searchParams: Promise<{ bu?: 
       </div>
     );
   const unit = units.find((u) => u.id === Number(sp.bu)) ?? units[0];
-  const tab = sp.tab === "documents" ? "documents" : "monthly";
+  const tab = sp.tab === "documents" ? "documents" : sp.tab === "quarterly" ? "quarterly" : "monthly";
   const base = `/revenue?bu=${unit.id}&year=${year}`;
 
   const target = (await unitTargets(year)).get(unit.id);
@@ -52,6 +52,7 @@ export default async function RevenuePage(props: { searchParams: Promise<{ bu?: 
   const done = monthsDone(year);
   const open = lastOpenMonth(year);
   const f = unitYearFigures(target?.annual ?? 0, months, done);
+  const quarters = quarterFigures(f.monthly, months, done, open);
 
   const d = schema.unitDocuments;
   const docs = await db
@@ -87,7 +88,7 @@ export default async function RevenuePage(props: { searchParams: Promise<{ bu?: 
                 </option>
               ))}
             </AutoSubmitSelect>
-            {tab === "documents" && <input type="hidden" name="tab" value="documents" />}
+            {tab !== "monthly" && <input type="hidden" name="tab" value={tab} />}
           </form>
         }
       />
@@ -95,12 +96,13 @@ export default async function RevenuePage(props: { searchParams: Promise<{ bu?: 
       <Tabs
         items={[
           { href: base, label: "Monthly revenue" },
+          { href: `${base}&tab=quarterly`, label: "Quarterly" },
           { href: `${base}&tab=documents`, label: `Documents (${docs.length})` },
         ]}
-        active={tab === "documents" ? `${base}&tab=documents` : base}
+        active={tab === "monthly" ? base : `${base}&tab=${tab}`}
       />
 
-      {tab === "monthly" ? (
+      {tab !== "documents" ? (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <Tile label={`${year} target`} value={target ? usd(f.annual) : "—"} note={target ? `${usd(f.monthly)} a month` : isSuperAdmin(me) ? <Link className="text-brand hover:underline" href={`/targets?year=${year}`}>Set targets</Link> : "Set by the Super Admin"} />
@@ -115,6 +117,9 @@ export default async function RevenuePage(props: { searchParams: Promise<{ bu?: 
             <Tile label="Projected full year" value={f.projected == null ? "—" : usd(f.projected)} note={f.projected != null && target ? `${pctText((f.projected / f.annual) * 100)} of the year's target` : "Average so far × 12"} />
           </div>
 
+          {tab === "quarterly" ? (
+            <QuarterTable quarters={quarters} hasTarget={!!target} f={f} year={year} monthlyHref={base} />
+          ) : (
           <div className="card overflow-x-auto p-4">
             {open === 0 ? (
               <Empty>{year} hasn&apos;t started yet. Revenue can be entered from January.</Empty>
@@ -196,6 +201,7 @@ export default async function RevenuePage(props: { searchParams: Promise<{ bu?: 
               </ActionForm>
             )}
           </div>
+          )}
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-[1fr_24rem]">
@@ -261,6 +267,66 @@ export default async function RevenuePage(props: { searchParams: Promise<{ bu?: 
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The year by calendar quarter, worked out from the monthly figures (entered on the Monthly revenue tab). */
+function QuarterTable({ quarters, hasTarget, f, year, monthlyHref }: { quarters: QuarterRow[]; hasTarget: boolean; f: ReturnType<typeof unitYearFigures>; year: number; monthlyHref: string }) {
+  return (
+    <div className="card overflow-x-auto p-4">
+      <table className="w-full min-w-[48rem] text-sm">
+        <thead className="text-left text-[11px] uppercase tracking-wide text-slate-500">
+          <tr className="border-b border-slate-200">
+            <th className="py-2 pr-2">Quarter</th>
+            <th className="px-2 py-2 text-right">Target</th>
+            <th className="px-2 py-2 text-right">Revenue</th>
+            <th className="px-2 py-2 text-right">Difference</th>
+            <th className="px-2 py-2 text-right">Achieved</th>
+            <th className="py-2 pl-2">Status</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {quarters.map((x) => {
+            const judged = hasTarget && x.doneIn > 0;
+            return (
+              <tr key={x.q} className={x.state === "ahead" ? "text-slate-400" : ""}>
+                <td className="py-2 pr-2 font-medium">
+                  {x.label} <span className="text-xs font-normal text-slate-500">{x.span}</span>
+                </td>
+                <td className="px-2 py-2 text-right tabular-nums">{hasTarget ? usd(x.target) : "—"}</td>
+                <td className="px-2 py-2 text-right tabular-nums">{x.state === "ahead" && !x.entered ? "—" : usd(x.revenue)}</td>
+                <td className={`px-2 py-2 text-right tabular-nums ${judged ? (x.gap >= 0 ? "text-emerald-700" : "text-red-700") : ""}`}>{judged ? `${x.gap >= 0 ? "+" : "−"}${usd(Math.abs(x.gap))}` : ""}</td>
+                <td className="px-2 py-2 text-right">{judged && x.pct != null && <Badge tone={pctTone(x.pct)}>{pctText(x.pct)}</Badge>}</td>
+                <td className="py-2 pl-2 text-xs text-slate-500">
+                  {x.state === "done" ? "Complete" : x.state === "current" ? (x.doneIn ? `Under way: ${x.doneIn} of 3 months completed, judged on those` : "Under way: no month completed yet") : "Not started"}
+                  {x.missing > 0 && <span className="ml-1 font-medium text-amber-700">· {x.missing} month{x.missing === 1 ? "" : "s"} not entered</span>}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot className="border-t-2 border-slate-200 font-semibold">
+          <tr>
+            <td className="py-2 pr-2">Year to date</td>
+            <td className="px-2 py-2 text-right tabular-nums">{hasTarget ? usd(f.ytdTarget) : "—"}</td>
+            <td className="px-2 py-2 text-right tabular-nums">{usd(f.ytdRevenue)}</td>
+            <td className={`px-2 py-2 text-right tabular-nums ${hasTarget && f.ytdTarget ? (f.gap >= 0 ? "text-emerald-700" : "text-red-700") : ""}`}>{hasTarget && f.ytdTarget ? `${f.gap >= 0 ? "+" : "−"}${usd(Math.abs(f.gap))}` : ""}</td>
+            <td className="px-2 py-2 text-right">{f.pct != null && <Badge tone={pctTone(f.pct)}>{pctText(f.pct)}</Badge>}</td>
+            <td className="py-2 pl-2 text-xs font-normal text-slate-500">
+              Full year so far: {usd(f.fullRevenue)}
+              {hasTarget ? ` of ${usd(f.annual)}` : ""}
+            </td>
+          </tr>
+        </tfoot>
+      </table>
+      <p className="mt-3 text-xs text-slate-500">
+        Calendar quarters of {year}, added up from the monthly figures. A quarter&apos;s target is three months&apos; target. To change a figure, use{" "}
+        <Link href={monthlyHref} className="text-brand hover:underline">
+          Monthly revenue
+        </Link>
+        .
+      </p>
     </div>
   );
 }

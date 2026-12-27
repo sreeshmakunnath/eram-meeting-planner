@@ -409,9 +409,11 @@ export function HeatTable({
 export function TargetColumns({
   points,
   format,
+  targetLabel = "Monthly target",
 }: {
   points: { key: string; label: string; revenue: number | null; target: number; muted?: boolean }[];
   format: (n: number) => string;
+  targetLabel?: string;
 }) {
   const max = Math.max(1, ...points.map((p) => Math.max(p.revenue ?? 0, p.target)));
   return (
@@ -423,7 +425,7 @@ export function TargetColumns({
         </span>
         <span className="flex items-center gap-1.5">
           <span className="inline-block w-4 border-t-2 border-dashed border-slate-700" aria-hidden />
-          Monthly target
+          {targetLabel}
         </span>
       </div>
       <div className="relative flex h-44 items-end gap-2 border-b border-slate-300 pt-5">
@@ -436,7 +438,7 @@ export function TargetColumns({
                 {hit != null ? ` · ${hit}%` : ""}
               </Tip>
               {p.revenue != null && p.revenue > 0 && (
-                <div className="relative w-full max-w-[36px]" style={{ height: `${(p.revenue / max) * 100}%` }}>
+                <div className={`relative w-full ${points.length <= 4 ? "max-w-[72px]" : "max-w-[36px]"}`} style={{ height: `${(p.revenue / max) * 100}%` }}>
                   <span className="absolute bottom-full left-1/2 mb-0.5 -translate-x-1/2 whitespace-nowrap text-[11px] font-semibold text-slate-600">{format(p.revenue)}</span>
                   <div className="h-full w-full rounded-t-[4px] transition-opacity group-hover:opacity-80" style={{ background: p.muted ? "#b8c4d4" : SERIES }} />
                 </div>

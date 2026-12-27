@@ -7,7 +7,9 @@ import { db, schema } from "@/db";
 import { isAdmin, isSuperAdmin, type SessionUser } from "@/lib/auth";
 import { todayRiyadh } from "@/lib/meetings";
 
-export { MONTHS, MONTH_NAMES, UNIT_DOC_KIND_LABEL, type UnitDocKind } from "@/lib/revenue-labels";
+import { QUARTERS } from "@/lib/revenue-labels";
+
+export { MONTHS, MONTH_NAMES, QUARTERS, UNIT_DOC_KIND_LABEL, type UnitDocKind } from "@/lib/revenue-labels";
 
 /** The year and month (1–12) today, in Riyadh. */
 export function thisMonth() {
@@ -137,6 +139,37 @@ export function unitYearFigures(annual: number, months: (number | null)[], done:
     missing,
   };
 }
+
+/**
+ * The year by calendar quarter, from the monthly figures. A quarter's target is three monthly targets. While a
+ * quarter is under way it is judged on its completed months only (`targetToDate`), like the year-to-date figures.
+ */
+export function quarterFigures(monthly: number, months: (number | null)[], done: number, open: number) {
+  return QUARTERS.map(({ q, label, months: span }) => {
+    const idx = [0, 1, 2].map((k) => (q - 1) * 3 + k);
+    const doneIn = idx.filter((i) => i < done).length;
+    const revenue = idx.reduce<number>((a, i) => a + (months[i] ?? 0), 0);
+    const revenueToDate = idx.filter((i) => i < done).reduce<number>((a, i) => a + (months[i] ?? 0), 0);
+    const targetToDate = monthly * doneIn;
+    return {
+      q,
+      label,
+      span,
+      target: monthly * 3,
+      revenue,
+      doneIn,
+      /** "done": all three months over; "current": under way; "ahead": not started. */
+      state: (doneIn === 3 ? "done" : idx[0] < open ? "current" : "ahead") as "done" | "current" | "ahead",
+      targetToDate,
+      revenueToDate,
+      gap: revenueToDate - targetToDate,
+      pct: targetToDate > 0 ? (revenueToDate / targetToDate) * 100 : null,
+      missing: idx.filter((i) => i < done && months[i] == null).length,
+      entered: idx.some((i) => months[i] != null),
+    };
+  });
+}
+export type QuarterRow = ReturnType<typeof quarterFigures>[number];
 
 export const pctText = (p: number | null | undefined) => (p == null ? "—" : `${p >= 100 ? Math.round(p) : p.toFixed(1)}%`);
 /** Green from 100%, amber from 80%, red below. */

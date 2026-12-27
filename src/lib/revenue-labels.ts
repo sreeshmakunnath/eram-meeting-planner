@@ -34,3 +34,11 @@ export function unitDocExt(name: string, type = ""): UnitDocExt | null {
 
 /** The incoming folder a unit's uploads wait in until they're attached. */
 export const unitUploadScope = (buId: number) => `units/u${buId}`;
+
+/** Calendar quarters: Q1 is January–March. */
+export const QUARTERS = [
+  { q: 1, label: "Q1", months: "Jan–Mar" },
+  { q: 2, label: "Q2", months: "Apr–Jun" },
+  { q: 3, label: "Q3", months: "Jul–Sep" },
+  { q: 4, label: "Q4", months: "Oct–Dec" },
+] as const;
