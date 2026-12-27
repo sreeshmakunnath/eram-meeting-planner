@@ -164,6 +164,25 @@ export async function searchApprovalDocs(me: SessionUser, tab: ApprovalTab, f: A
 }
 export type ApprovalListRow = Awaited<ReturnType<typeof searchApprovalDocs>>["rows"][number];
 
+/** How many documents fall under each expiry chip, with the tab's other filters applied. */
+export async function expiryCounts(me: SessionUser, tab: ApprovalTab, f: ApprovalFilters, today: string) {
+  const where = filterWhere(me, tab, { ...f, expiry: "" }, today);
+  const n = (cond: SQL | undefined) => sql<number>`count(*) filter (where ${cond ?? sql`true`})::int`;
+  const [r] = await db
+    .select({
+      all: sql<number>`count(*)::int`,
+      attention: n(expiryWhere("attention", today)),
+      soon: n(expiryWhere("soon", today)),
+      expired: n(expiryWhere("expired", today)),
+      closed: n(expiryWhere("closed", today)),
+      has: n(expiryWhere("has", today)),
+      none: n(expiryWhere("none", today)),
+    })
+    .from(d)
+    .where(where);
+  return r;
+}
+
 /** A tab without filters (the dashboard's "waiting for your approval"). */
 export async function listApprovalDocs(me: SessionUser, tab: ApprovalTab) {
   return (await searchApprovalDocs(me, tab, {}, "1970-01-01")).rows;

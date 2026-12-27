@@ -5,7 +5,7 @@ import { Pager, pageHref, pageOf, PAGE_SIZE } from "@/components/pager";
 import { Badge, Empty, fmtDate, fmtDateTime, Notice, PageHeader, Tabs } from "@/components/ui";
 import { db, schema } from "@/db";
 import { DOC_STATUS_LABEL, DOC_STATUS_TONE, EXPIRY_FILTERS, expiryBadge, expiryState, type ApprovalDocStatus, type ExpiryFilter } from "@/lib/approval-labels";
-import { approvalsWaitingCount, expiringDocs, searchApprovalDocs, uploaderOptions, type ApprovalTab } from "@/lib/approval-queries";
+import { approvalsWaitingCount, expiryCounts, searchApprovalDocs, uploaderOptions, type ApprovalTab } from "@/lib/approval-queries";
 import { isSuperAdmin, requireUser } from "@/lib/auth";
 import { todayRiyadh } from "@/lib/meetings";
 
@@ -30,7 +30,7 @@ export default async function ApprovalsPage(props: { searchParams: Promise<SP> }
 
   const { total } = await searchApprovalDocs(me, tab, filters, today, { from: 0, size: 0 });
   const pg = pageOf(sp.page, total, PAGE_SIZE);
-  const [{ rows }, units, uploaders, expiring] = await Promise.all([
+  const [{ rows }, units, uploaders, counts] = await Promise.all([
     searchApprovalDocs(me, tab, filters, today, { from: pg.from, size: pg.size }),
     db
       .select({ id: schema.businessUnits.id, name: schema.businessUnits.name })
@@ -38,11 +38,17 @@ export default async function ApprovalsPage(props: { searchParams: Promise<SP> }
       .where(sa ? eq(schema.businessUnits.active, true) : inArray(schema.businessUnits.id, me.buIds.length ? me.buIds : [0]))
       .orderBy(asc(schema.businessUnits.name)),
     sa && tab === "all" ? uploaderOptions() : [],
-    sa && tab === "all" ? expiringDocs(me, today) : null,
+    expiryCounts(me, tab, filters, today),
   ]);
 
   const params: Record<string, string | undefined> = { tab, ...Object.fromEntries(FILTER_KEYS.map((k) => [k, sp[k]])) };
-  const active = countActive(sp, tab === "all" ? [...FILTER_KEYS] : FILTER_KEYS.filter((k) => k !== "by"));
+  // Expiry is the chip row above the filters, not one of the bar's fields.
+  const active = countActive(sp, (tab === "all" ? [...FILTER_KEYS] : FILTER_KEYS.filter((k) => k !== "by")).filter((k) => k !== "expiry"));
+  /** The same list with another expiry chip (other filters kept, back to page 1). */
+  const expiryHref = (k: string) => pageHref("/approvals", { ...params, expiry: k || undefined }, 1);
+  // A new key whenever the address changes, so the bar's fields show the filters actually applied (e.g. after
+  // switching tabs, which starts with no filters) instead of what was typed on the previous screen.
+  const barKey = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString();
   const dateCol = tab === "signed" ? "You signed" : tab === "waiting" ? "Sent" : "Last change";
 
   return (
@@ -71,15 +77,25 @@ export default async function ApprovalsPage(props: { searchParams: Promise<SP> }
           ...(sa ? [{ href: "/approvals?tab=all", label: "All documents" }] : []),
         ]}
       />
-      {expiring && expiring.all > 0 && expiry !== "attention" && (
-        <Notice tone="info">
-          {expiring.all} document{expiring.all === 1 ? " is" : "s are"} expiring soon or expired.{" "}
-          <Link href="/approvals?tab=all&expiry=attention" className="link font-medium">
-            Show them
-          </Link>
-        </Notice>
-      )}
-      <FilterBar clearHref={`/approvals?tab=${tab}`} active={active} keep={{ tab }}>
+      <div className="mb-3 flex flex-wrap items-center gap-1.5 text-sm">
+        <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Expiry</span>
+        {EXPIRY_FILTERS.map(([k, l]) => {
+          const on = expiry === k;
+          const n = counts ? counts[(k || "all") as keyof typeof counts] : 0;
+          const warn = (k === "attention" || k === "expired" || k === "soon") && n > 0 && !on;
+          return (
+            <Link
+              key={k || "all"}
+              href={expiryHref(k)}
+              className={`rounded-full border px-3 py-1 ${on ? "border-brand bg-brand-50 font-semibold text-navy" : warn ? (k === "soon" ? "border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-400" : "border-red-200 bg-red-50 text-red-800 hover:border-red-300") : "border-slate-200 bg-white text-slate-600 hover:border-brand/40"}`}
+            >
+              {k === "" ? "All" : l}
+              <span className="ml-1.5 tabular-nums text-slate-400">{n}</span>
+            </Link>
+          );
+        })}
+      </div>
+      <FilterBar key={barKey} clearHref={expiry ? `/approvals?tab=${tab}&expiry=${expiry}` : `/approvals?tab=${tab}`} active={active} keep={{ tab, expiry }}>
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={sp.q} placeholder="Title, file, reference, D-number, verify code" className="input" />
         </FilterField>
@@ -89,15 +105,6 @@ export default async function ApprovalsPage(props: { searchParams: Promise<SP> }
             {STATUSES.map((k) => (
               <option key={k} value={k}>
                 {DOC_STATUS_LABEL[k]}
-              </option>
-            ))}
-          </select>
-        </FilterField>
-        <FilterField label="Expiry">
-          <select name="expiry" defaultValue={expiry} className="input">
-            {EXPIRY_FILTERS.map(([k, l]) => (
-              <option key={k} value={k}>
-                {l}
               </option>
             ))}
           </select>
