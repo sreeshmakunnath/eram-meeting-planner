@@ -56,7 +56,7 @@ export function Sidebar({
       items: [
         { href: "/", label: "Dashboard" },
         { href: "/notifications", label: "Notifications", badge: unread },
-        ...(docApprovals ? [{ href: "/approvals", label: "Documents", badge: approvals }] : []),
+        ...(docApprovals ? [{ href: "/approvals", label: "Document & Approvals", badge: approvals }] : []),
       ],
     },
     {
