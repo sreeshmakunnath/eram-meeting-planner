@@ -54,7 +54,7 @@ export default async function ApprovalsPage(props: { searchParams: Promise<SP> }
   return (
     <>
       <PageHeader
-        title="Document & Approvals"
+        title="Documents & Approvals"
         subtitle="Upload documents to keep them on record, or send a PDF to approvers in order: each approval stamps the approver's signature into their box."
         actions={
           <>
