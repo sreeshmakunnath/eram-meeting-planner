@@ -1,7 +1,7 @@
 import { and, asc, eq, exists, gte, inArray, isNull, lt, ne, notInArray, or, sql } from "drizzle-orm";
 import { PdfButton } from "@/components/pdf-export";
 import Link from "next/link";
-import { fmtDateTime, labelize, Notice, PageHeader, Tabs } from "@/components/ui";
+import { fmtDate, fmtDateTime, labelize, Notice, PageHeader, Tabs } from "@/components/ui";
 import { db, schema } from "@/db";
 import { clientVisibleTo, scopeToBu, selectableBus } from "@/lib/access";
 import { recentActivity } from "@/lib/activity-feed";
@@ -21,7 +21,8 @@ import { clientStatusRows, FLAGS, type Flag } from "@/lib/client-status";
 import { orgStats } from "@/lib/org-stats";
 import { bidMix } from "@/lib/bid-stats";
 import { usdShort } from "@/lib/bids";
-import { listApprovalDocs } from "@/lib/approval-queries";
+import { expiringDocs, listApprovalDocs } from "@/lib/approval-queries";
+import { expiryBadge, expiryState } from "@/lib/approval-labels";
 import { docApprovalsEnabled } from "@/lib/features";
 import { clientsToApprove } from "@/lib/client-approval";
 import { handoversToDecide } from "@/lib/bid-handovers";
@@ -114,7 +115,7 @@ async function MyWork({ me }: { me: SessionUser }) {
   const weekStart = riyadh(new Date(Date.parse(`${today}T00:00:00Z`) - dow * 86400_000).toISOString().slice(0, 10), "00:00");
   const weekEnd = new Date(weekStart.getTime() + 7 * 86400_000);
   const now = new Date();
-  const [myGroupList, myWeek, upcoming, [briefsPending], [myActions], myOpen, team, watched, logOptions, toApprove, vendorPending, myBids, docsToSign, handovers, recent] = await Promise.all([
+  const [myGroupList, myWeek, upcoming, [briefsPending], [myActions], myOpen, team, watched, logOptions, toApprove, vendorPending, myBids, docsToSign, handovers, recent, docsExpiring] = await Promise.all([
     db
       .select({ id: schema.groups.id, name: schema.groups.name })
       .from(schema.groupMembers)
@@ -159,6 +160,7 @@ async function MyWork({ me }: { me: SessionUser }) {
     docApprovalsEnabled() ? listApprovalDocs(me, "waiting") : [],
     handoversToDecide(me),
     recentClients(me),
+    docApprovalsEnabled() ? expiringDocs(me, today) : { mine: [], all: 0 },
   ]);
   const myOverdue = myOpen.filter((t) => t.overdue);
   const in7 = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400_000).toISOString().slice(0, 10);
@@ -274,6 +276,46 @@ async function MyWork({ me }: { me: SessionUser }) {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+      {(docsExpiring.mine.length > 0 || docsExpiring.all > 0) && (
+        <section className="card mb-4 border-red-200 bg-red-50/40 px-4 py-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+            <h3 className="font-semibold text-red-900">
+              Documents expiring soon or expired{" "}
+              {docsExpiring.mine.length > 0 && <span className="ml-1 rounded-full bg-red-100 px-2 py-0.5 text-xs">{docsExpiring.mine.length === 20 ? "20+" : docsExpiring.mine.length}</span>}
+            </h3>
+            <span className="flex gap-4 text-sm">
+              {docsExpiring.mine.length > 0 && (
+                <Link href="/approvals?tab=mine&expiry=attention" className="link">
+                  Mine →
+                </Link>
+              )}
+              {docsExpiring.all > 0 && (
+                <Link href="/approvals?tab=all&expiry=attention" className="link">
+                  {docsExpiring.all} across all users →
+                </Link>
+              )}
+            </span>
+          </div>
+          {docsExpiring.mine.length > 0 && (
+            <ul className="flex gap-2 overflow-x-auto pb-1">
+              {docsExpiring.mine.map((d) => {
+                const tag = expiryBadge(expiryState(d, today));
+                return (
+                  <li key={d.id} className="shrink-0">
+                    <Link href={`/approvals/${d.id}`} className="block w-56 rounded-md border border-red-200 bg-white px-3 py-2 text-sm hover:border-red-400">
+                      <div className="truncate font-medium text-navy">{d.title}</div>
+                      <div className="truncate text-xs text-slate-500">
+                        {fmtDate(d.expiresOn)}
+                        {tag ? ` · ${tag.label}` : ""}
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </section>
       )}
       {vendorPending.length > 0 && (

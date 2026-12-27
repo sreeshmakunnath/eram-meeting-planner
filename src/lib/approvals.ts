@@ -12,8 +12,8 @@ import { appUrl, button, esc, sendMail } from "./mail";
 import { notify } from "./notifications";
 import { addSealPlaceholder, checkSeal, sealConfig, signSealed } from "./seal";
 import { sha256 } from "./storage";
-import { approvalDocVisibleTo, loadApprovalDoc, canSeeApprovalDoc, ownsApprovalDoc, myPendingStep, listApprovalDocs, approvalsWaitingCount, approverCandidates, type LoadedApprovalDoc, type ApprovalTab } from "./approval-queries";
-export { approvalDocVisibleTo, loadApprovalDoc, canSeeApprovalDoc, ownsApprovalDoc, myPendingStep, listApprovalDocs, approvalsWaitingCount, approverCandidates, type LoadedApprovalDoc, type ApprovalTab };
+import { approvalDocVisibleTo, loadApprovalDoc, canSeeApprovalDoc, ownsApprovalDoc, myPendingStep, listApprovalDocs, approvalsWaitingCount, approverCandidates, deleteRule, canEditApprovalDetails, type LoadedApprovalDoc, type ApprovalTab } from "./approval-queries";
+export { approvalDocVisibleTo, loadApprovalDoc, canSeeApprovalDoc, ownsApprovalDoc, myPendingStep, listApprovalDocs, approvalsWaitingCount, approverCandidates, deleteRule, canEditApprovalDetails, type LoadedApprovalDoc, type ApprovalTab };
 
 const d = schema.approvalDocuments;
 const s = schema.approvalSteps;

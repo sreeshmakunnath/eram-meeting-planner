@@ -1545,7 +1545,7 @@ export type VendorDocRequirement = typeof vendorDocRequirements.$inferSelect;
 // =====================================================================
 // Document approvals — a PDF sent to approvers in order; each approval stamps their signature into their box
 // =====================================================================
-export const approvalDocStatusEnum = pgEnum("approval_doc_status", ["DRAFT", "IN_PROGRESS", "APPROVED", "REJECTED", "CANCELLED"]);
+export const approvalDocStatusEnum = pgEnum("approval_doc_status", ["DRAFT", "IN_PROGRESS", "APPROVED", "REJECTED", "CANCELLED", "STORED"]);
 export const approvalStepStatusEnum = pgEnum("approval_step_status", ["WAITING", "PENDING", "APPROVED", "REJECTED"]);
 
 export const approvalDocuments = pgTable(
@@ -1575,12 +1575,23 @@ export const approvalDocuments = pgTable(
     sealed: boolean("sealed").default(false).notNull(),
     /** The rejected document this one revises, if any. */
     revisionOfId: integer("revision_of_id").references((): AnyPgColumn => approvalDocuments.id, { onDelete: "set null" }),
+    /** The document's own number or reference (contract no., certificate no.…), for searching. */
+    reference: varchar("reference", { length: 100 }),
+    /** When the document itself stops being valid; shown as expiring soon / expired. */
+    expiresOn: date("expires_on", { mode: "string" }),
+    /** Someone marked the expiry as dealt with ("Expired – closed"): it no longer shows as expiring. */
+    expiryClosedAt: timestamp("expiry_closed_at", { withTimezone: true }),
+    expiryClosedById: integer("expiry_closed_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
     sentAt: timestamp("sent_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
   },
-  (t) => [index("approval_documents_owner_idx").on(t.ownerId, t.status)],
+  (t) => [
+    index("approval_documents_owner_idx").on(t.ownerId, t.status),
+    index("approval_documents_owner_created_idx").on(t.ownerId, t.createdAt),
+    index("approval_documents_expires_idx").on(t.expiresOn),
+  ],
 );
 
 /** One approver in the order, and where their signature goes (PDF points, origin at the page's bottom-left). */

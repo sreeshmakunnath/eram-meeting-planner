@@ -365,6 +365,13 @@
       "when": 1798289990643,
       "tag": "0051_push_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1798353896780,
+      "tag": "0052_documents_upload_expiry",
+      "breakpoints": true
     }
   ]
 }

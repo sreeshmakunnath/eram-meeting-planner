@@ -1,6 +1,6 @@
 "use server";
 // Document approvals. Only actions are exported from this file (every export is callable from the browser).
-import { and, eq, gt, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, gt, gte, inArray, isNull, not, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { PDFDocument } from "pdf-lib";
@@ -9,6 +9,8 @@ import { db, schema } from "@/db";
 import { MAX_APPROVERS, MAX_SIGNATURE_BYTES, type StepSpec } from "@/lib/approval-labels";
 import {
   approverCandidates,
+  canEditApprovalDetails,
+  deleteRule,
   finishApprovedPdf,
   inspectPdf,
   loadApprovalDoc,
@@ -34,6 +36,14 @@ const d = schema.approvalDocuments;
 const s = schema.approvalSteps;
 const ENTITY = "approval_doc";
 
+/** Reference no. and expiry date from a form (both optional). */
+function docExtras(fd: FormData) {
+  const reference = str(fd, "reference")?.slice(0, 100) ?? null;
+  const raw = str(fd, "expiresOn");
+  if (raw && (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || Number.isNaN(Date.parse(`${raw}T00:00:00Z`)))) throw new FormError("Enter the expiry date as a date.");
+  return { reference, expiresOn: raw ?? null };
+}
+
 /** An uploaded PDF the person may attach: in their own incoming folder (each upload can be used once). */
 async function claimUpload(me: SessionUser, key: string | null) {
   const up = await takeUpload(key, approvalUploadScope(me.id), ["pdf"]);
@@ -43,10 +53,10 @@ async function claimUpload(me: SessionUser, key: string | null) {
 
 const cleanName = (n: string | null) => (n ?? "document.pdf").replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").slice(0, 200) || "document.pdf";
 
-async function loadOwnDraft(me: SessionUser, id: number) {
+async function loadOwnDraft(me: SessionUser, id: number, orUploaded = false) {
   const doc = await loadApprovalDoc(id);
   if (!doc || !ownsApprovalDoc(me, doc)) throw new FormError("Only the person who uploaded this document can change it.");
-  if (doc.status !== "DRAFT") throw new FormError("This document has been sent, so it can't be changed.");
+  if (doc.status !== "DRAFT" && !(orUploaded && doc.status === "STORED")) throw new FormError("This document has been sent, so it can't be changed.");
   return doc;
 }
 
@@ -55,6 +65,7 @@ export async function createApprovalDraft(_: ActionState, fd: FormData): Promise
   assertDocApprovals();
   const me = await requireUser();
   let id: number;
+  let justUpload = false;
   try {
     const title = req(fd, "title", "Title").slice(0, 200);
     const description = str(fd, "description")?.slice(0, 2000) ?? null;
@@ -72,6 +83,9 @@ export async function createApprovalDraft(_: ActionState, fd: FormData): Promise
       copySteps = old.steps;
     }
 
+    const { reference, expiresOn } = docExtras(fd);
+    // "Just upload" keeps it as a record; "get approval" (and revisions, which are for approval) start a draft.
+    justUpload = fd.get("mode") === "upload" && !revisionOf;
     const file = await claimUpload(me, str(fd, "fileKey"));
     const fileName = cleanName(str(fd, "fileName"));
     const [row] = await db
@@ -79,6 +93,9 @@ export async function createApprovalDraft(_: ActionState, fd: FormData): Promise
       .values({
         title,
         description,
+        reference,
+        expiresOn,
+        status: justUpload ? "STORED" : "DRAFT",
         ownerId: me.id,
         businessUnitId: buId,
         fileKey: file.key,
@@ -110,12 +127,12 @@ export async function createApprovalDraft(_: ActionState, fd: FormData): Promise
           }),
         );
     }
-    await audit(me.id, "DOC_UPLOADED", ENTITY, id, { title, file: cleanName(str(fd, "fileName")), revisionOf: revisionOf ?? undefined });
+    await audit(me.id, "DOC_UPLOADED", ENTITY, id, { title, file: cleanName(str(fd, "fileName")), revisionOf: revisionOf ?? undefined, approval: !justUpload, reference: reference ?? undefined, expiresOn: expiresOn ?? undefined });
   } catch (e) {
     return toFormError(e);
   }
   revalidatePath("/approvals");
-  redirect(`/approvals/${id}/setup`);
+  redirect(justUpload ? `/approvals/${id}?msg=uploaded` : `/approvals/${id}/setup`);
 }
 
 /** Swap the PDF of a draft. Boxes on pages the new file doesn't have are cleared. */
@@ -123,7 +140,7 @@ export async function replaceApprovalFile(id: number, _: ActionState, fd: FormDa
   assertDocApprovals();
   const me = await requireUser();
   try {
-    const doc = await loadOwnDraft(me, id);
+    const doc = await loadOwnDraft(me, id, true);
     const file = await claimUpload(me, str(fd, "fileKey"));
     const fileName = cleanName(str(fd, "fileName"));
     const key = await approvalFileKey(doc, "original", fileName);
@@ -149,10 +166,25 @@ export async function updateApprovalDetails(id: number, _: ActionState, fd: Form
   assertDocApprovals();
   const me = await requireUser();
   try {
-    await loadOwnDraft(me, id);
+    const doc = await loadApprovalDoc(id);
+    if (!doc || !canEditApprovalDetails(me, doc)) throw new FormError("Only the person who uploaded this document or a Super Admin can change its details.");
     const title = req(fd, "title", "Title").slice(0, 200);
     const description = str(fd, "description")?.slice(0, 2000) ?? null;
-    await db.update(d).set({ title, description }).where(eq(d.id, id));
+    const { reference, expiresOn } = docExtras(fd);
+    const dateChanged = (doc.expiresOn ?? null) !== expiresOn;
+    await db
+      .update(d)
+      .set({ title, description, reference, expiresOn, ...(dateChanged ? { expiryClosedAt: null, expiryClosedById: null } : {}) })
+      .where(eq(d.id, id));
+    const changed = (
+      [
+        ["title", doc.title, title],
+        ["description", doc.description ?? null, description],
+        ["reference", doc.reference ?? null, reference],
+        ["expiresOn", doc.expiresOn ?? null, expiresOn],
+      ] as const
+    ).filter(([, a, b]) => a !== b);
+    if (changed.length) await audit(me.id, "DOC_DETAILS_UPDATED", ENTITY, id, Object.fromEntries(changed.map(([k, a, b]) => [k, { from: a, to: b }])));
   } catch (e) {
     return toFormError(e);
   }
@@ -160,16 +192,59 @@ export async function updateApprovalDetails(id: number, _: ActionState, fd: Form
   return { ok: "Saved." };
 }
 
-export async function deleteApprovalDraft(id: number) {
+/** Deletes a document nobody has signed (see deleteRule). Signed records are never deleted. */
+export async function deleteApprovalDoc(id: number) {
   assertDocApprovals();
   const me = await requireUser();
   const doc = await loadApprovalDoc(id);
-  if (!doc || !ownsApprovalDoc(me, doc) || doc.status !== "DRAFT") redirect(`/approvals/${id}?msg=denied`);
-  await db.delete(d).where(and(eq(d.id, id), eq(d.status, "DRAFT")));
+  if (!doc || !deleteRule(me, doc).ok) redirect(`/approvals/${id}?msg=denied`);
+  // Re-checked in the delete itself, so a signature that lands meanwhile still protects the record.
+  const signed = exists(db.select({ one: sql`1` }).from(s).where(and(eq(s.documentId, id), eq(s.status, "APPROVED"))));
+  const gone = await db
+    .delete(d)
+    .where(and(eq(d.id, id), inArray(d.status, ["STORED", "DRAFT", "REJECTED", "CANCELLED"]), not(signed)))
+    .returning({ id: d.id });
+  if (!gone.length) redirect(`/approvals/${id}?msg=denied`);
   await deleteFile(doc.fileKey);
-  await audit(me.id, "DOC_DELETED", ENTITY, id, { title: doc.title });
+  if (doc.signedKey) await deleteFile(doc.signedKey);
+  await audit(me.id, "DOC_DELETED", ENTITY, id, { title: doc.title, status: doc.status, owner: doc.ownerName, file: doc.fileName });
   revalidatePath("/approvals");
-  redirect("/approvals?tab=mine&msg=deleted");
+  redirect(`/approvals?tab=${doc.ownerId === me.id ? "mine" : "all"}&msg=deleted`);
+}
+
+/** An uploaded document goes for approval: it becomes a draft, and the owner sets approvers and boxes. */
+export async function startApproval(id: number) {
+  assertDocApprovals();
+  const me = await requireUser();
+  const doc = await loadApprovalDoc(id);
+  if (!doc || !ownsApprovalDoc(me, doc) || doc.status !== "STORED") redirect(`/approvals/${id}?msg=denied`);
+  await db.update(d).set({ status: "DRAFT" }).where(and(eq(d.id, id), eq(d.status, "STORED")));
+  await audit(me.id, "DOC_APPROVAL_STARTED", ENTITY, id, { title: doc.title });
+  revalidatePath("/approvals");
+  redirect(`/approvals/${id}/setup`);
+}
+
+/** "Mark expired": the expiry has been dealt with, so it stops showing as expiring. The owner or a Super Admin. */
+export async function closeExpiry(id: number) {
+  assertDocApprovals();
+  const me = await requireUser();
+  const doc = await loadApprovalDoc(id);
+  if (!doc || !canEditApprovalDetails(me, doc) || !doc.expiresOn || doc.expiryClosedAt) redirect(`/approvals/${id}?msg=denied`);
+  await db.update(d).set({ expiryClosedAt: new Date(), expiryClosedById: me.id }).where(and(eq(d.id, id), isNull(d.expiryClosedAt)));
+  await audit(me.id, "DOC_EXPIRY_CLOSED", ENTITY, id, { title: doc.title, expiresOn: doc.expiresOn });
+  revalidatePath("/approvals");
+  redirect(`/approvals/${id}?msg=expiry-closed`);
+}
+
+export async function reopenExpiry(id: number) {
+  assertDocApprovals();
+  const me = await requireUser();
+  const doc = await loadApprovalDoc(id);
+  if (!doc || !canEditApprovalDetails(me, doc) || !doc.expiryClosedAt) redirect(`/approvals/${id}?msg=denied`);
+  await db.update(d).set({ expiryClosedAt: null, expiryClosedById: null }).where(eq(d.id, id));
+  await audit(me.id, "DOC_EXPIRY_REOPENED", ENTITY, id, { title: doc.title, expiresOn: doc.expiresOn });
+  revalidatePath("/approvals");
+  redirect(`/approvals/${id}?msg=expiry-reopened`);
 }
 
 /** Page sizes (user space, CropBox) so boxes can be checked against the page they sit on. */

@@ -3,19 +3,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { ConfirmSubmitButton } from "@/components/confirm-submit";
-import { Badge, Field, fmtDateTime, labelize, Notice, PageHeader } from "@/components/ui";
+import { Badge, Field, fmtDate, fmtDateTime, labelize, Notice, PageHeader } from "@/components/ui";
 import { db, schema } from "@/db";
 import {
   approveApprovalStep,
   cancelApproval,
-  deleteApprovalDraft,
+  closeExpiry,
+  deleteApprovalDoc,
   rejectApprovalStep,
+  reopenExpiry,
   replaceApprovalFile,
+  startApproval,
   updateApprovalDetails,
 } from "@/lib/actions/approvals";
-import { APPROVER_COLOURS, DOC_STATUS_LABEL, DOC_STATUS_TONE, formatVerifyCode, STEP_STATUS_LABEL } from "@/lib/approval-labels";
-import { canSeeApprovalDoc, loadApprovalDoc, myPendingStep, ownsApprovalDoc } from "@/lib/approvals";
+import { APPROVER_COLOURS, DOC_STATUS_LABEL, DOC_STATUS_TONE, expiryBadge, expiryState, formatVerifyCode, STEP_STATUS_LABEL } from "@/lib/approval-labels";
+import { canEditApprovalDetails, canSeeApprovalDoc, deleteRule, loadApprovalDoc, myPendingStep, ownsApprovalDoc } from "@/lib/approvals";
 import { requireUser } from "@/lib/auth";
+import { todayRiyadh } from "@/lib/meetings";
 import { PdfUpload } from "../pdf-upload";
 import { DocViewer } from "./doc-viewer";
 
@@ -26,6 +30,9 @@ const MSG: Record<string, { tone: "ok" | "error"; text: string }> = {
   approved: { tone: "ok", text: "You approved and signed this document." },
   rejected: { tone: "ok", text: "You rejected this document. The sender has been told." },
   cancelled: { tone: "ok", text: "Approval cancelled." },
+  uploaded: { tone: "ok", text: "Uploaded and kept on record. You can still send it for approval." },
+  "expiry-closed": { tone: "ok", text: "Marked as expired. It no longer shows as expiring." },
+  "expiry-reopened": { tone: "ok", text: "Expiry reopened: it shows as expiring or expired again." },
   denied: { tone: "error", text: "You can't do that on this document." },
 };
 
@@ -37,6 +44,12 @@ export default async function ApprovalDocPage(props: { params: Promise<{ id: str
   if (!doc || !canSeeApprovalDoc(me, doc)) notFound();
 
   const owner = ownsApprovalDoc(me, doc);
+  const canEdit = canEditApprovalDetails(me, doc);
+  const del = deleteRule(me, doc);
+  const today = todayRiyadh();
+  const expiry = expiryState(doc, today);
+  const expiryTag = expiryBadge(expiry);
+  const [closedBy] = doc.expiryClosedById ? await db.select({ name: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, doc.expiryClosedById)) : [];
   const mine = myPendingStep(me, doc);
   const [sig] = mine ? await db.select({ key: schema.users.signatureKey }).from(schema.users).where(eq(schema.users.id, me.id)) : [];
   const activity = await db
@@ -61,7 +74,7 @@ export default async function ApprovalDocPage(props: { params: Promise<{ id: str
     <>
       <PageHeader
         title={doc.title}
-        subtitle={`Sent by ${doc.ownerName} · ${doc.unitName} · ${doc.fileName} · ${doc.pageCount} page${doc.pageCount === 1 ? "" : "s"}`}
+        subtitle={`Uploaded by ${doc.ownerName} · ${doc.unitName} · ${doc.fileName} · ${doc.pageCount} page${doc.pageCount === 1 ? "" : "s"}`}
         actions={
           <>
             <Link href="/approvals" className="btn-secondary">
@@ -87,11 +100,92 @@ export default async function ApprovalDocPage(props: { params: Promise<{ id: str
 
         <aside className="space-y-4">
           <section className="card p-4">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="font-semibold text-navy">Details</h2>
+              <span className="text-xs text-slate-500">D{doc.id} · uploaded {fmtDate(doc.createdAt)}</span>
+            </div>
+            <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+              <dt className="text-slate-500">Reference</dt>
+              <dd>{doc.reference || <span className="text-slate-400">—</span>}</dd>
+              <dt className="text-slate-500">Expiry</dt>
+              <dd>
+                {doc.expiresOn ? fmtDate(doc.expiresOn) : <span className="text-slate-400">No expiry date</span>}
+                {expiryTag && (
+                  <span className="ml-1.5">
+                    <Badge tone={expiryTag.tone}>{expiryTag.label}</Badge>
+                  </span>
+                )}
+                {doc.expiryClosedAt && (
+                  <span className="block text-xs text-slate-500">
+                    Closed by {closedBy?.name ?? "someone"} · {fmtDateTime(doc.expiryClosedAt)}
+                  </span>
+                )}
+              </dd>
+            </dl>
+            {doc.description && <p className="mt-3 whitespace-pre-line text-sm text-slate-600">{doc.description}</p>}
+            {canEdit && (expiry.kind === "soon" || expiry.kind === "expired" || expiry.kind === "closed") && (
+              <form action={(expiry.kind === "closed" ? reopenExpiry : closeExpiry).bind(null, id)} className="mt-3">
+                {expiry.kind === "closed" ? (
+                  <SubmitButton variant="secondary">Reopen expiry</SubmitButton>
+                ) : (
+                  <ConfirmSubmitButton
+                    variant="secondary"
+                    title="Mark as expired?"
+                    body={<p>It will show as &ldquo;Expired – closed&rdquo; and stop appearing in the expiring lists and on the dashboard. You can reopen it later.</p>}
+                    confirm="Mark expired"
+                  >
+                    Mark expired (close)
+                  </ConfirmSubmitButton>
+                )}
+              </form>
+            )}
+            {canEdit && (
+              <details className="mt-3 border-t border-slate-200 pt-3">
+                <summary className="cursor-pointer text-sm font-medium text-brand-600">Edit details</summary>
+                <ActionForm action={updateApprovalDetails.bind(null, id)} className="mt-3 space-y-3">
+                  <Field label="Title">
+                    <input name="title" className="input" maxLength={200} required defaultValue={doc.title} />
+                  </Field>
+                  <Field label="Reference no.">
+                    <input name="reference" className="input" maxLength={100} defaultValue={doc.reference ?? ""} />
+                  </Field>
+                  <Field label="Expiry date" hint="Changing the date clears an 'Expired – closed' mark.">
+                    <input name="expiresOn" type="date" className="input" defaultValue={doc.expiresOn ?? ""} />
+                  </Field>
+                  <Field label="Notes">
+                    <textarea name="description" className="input min-h-[60px]" maxLength={2000} defaultValue={doc.description ?? ""} />
+                  </Field>
+                  <SubmitButton variant="secondary">Save details</SubmitButton>
+                </ActionForm>
+              </details>
+            )}
+          </section>
+
+          {doc.status === "STORED" ? (
+            <section className="card space-y-3 p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold text-navy">Approval</h2>
+                <Badge tone={DOC_STATUS_TONE[doc.status]}>{DOC_STATUS_LABEL[doc.status]}</Badge>
+              </div>
+              <p className="text-sm text-slate-600">Kept on record without approval.</p>
+              {owner && (
+                <>
+                  <form action={startApproval.bind(null, id)}>
+                    <SubmitButton>Get approval</SubmitButton>
+                  </form>
+                  <ActionForm action={replaceApprovalFile.bind(null, id)} className="space-y-3 border-t border-slate-200 pt-3">
+                    <PdfUpload label="Replace the PDF" />
+                    <SubmitButton variant="secondary">Replace file</SubmitButton>
+                  </ActionForm>
+                </>
+              )}
+            </section>
+          ) : (
+          <section className="card p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="font-semibold text-navy">Approval</h2>
               <Badge tone={DOC_STATUS_TONE[doc.status]}>{DOC_STATUS_LABEL[doc.status]}</Badge>
             </div>
-            {doc.description && <p className="mb-3 whitespace-pre-line text-sm text-slate-600">{doc.description}</p>}
             {doc.steps.length === 0 ? (
               <p className="text-sm text-slate-500">No approvers chosen yet.</p>
             ) : (
@@ -134,6 +228,7 @@ export default async function ApprovalDocPage(props: { params: Promise<{ id: str
               </p>
             )}
           </section>
+          )}
 
           {mine && (
             <section className="card space-y-4 border-amber-300 p-4">
@@ -171,24 +266,10 @@ export default async function ApprovalDocPage(props: { params: Promise<{ id: str
               <Link href={`/approvals/${id}/setup`} className="btn-primary block text-center">
                 {doc.steps.length ? "Approvers and boxes → send" : "Choose approvers and place boxes"}
               </Link>
-              <ActionForm action={updateApprovalDetails.bind(null, id)} className="space-y-3 border-t border-slate-200 pt-3">
-                <Field label="Title">
-                  <input name="title" className="input" maxLength={200} required defaultValue={doc.title} />
-                </Field>
-                <Field label="Notes for the approvers">
-                  <textarea name="description" className="input min-h-[60px]" maxLength={2000} defaultValue={doc.description ?? ""} />
-                </Field>
-                <SubmitButton variant="secondary">Save details</SubmitButton>
-              </ActionForm>
               <ActionForm action={replaceApprovalFile.bind(null, id)} className="space-y-3 border-t border-slate-200 pt-3">
                 <PdfUpload label="Replace the PDF" />
                 <SubmitButton variant="secondary">Replace file</SubmitButton>
               </ActionForm>
-              <form action={deleteApprovalDraft.bind(null, id)} className="border-t border-slate-200 pt-3">
-                <ConfirmSubmitButton variant="secondary" title="Delete this draft?" body={<p>The draft and its PDF will be removed. This can&apos;t be undone.</p>} confirm="Delete draft">
-                  Delete draft
-                </ConfirmSubmitButton>
-              </form>
             </section>
           )}
 
@@ -210,15 +291,32 @@ export default async function ApprovalDocPage(props: { params: Promise<{ id: str
             </section>
           )}
 
+          {del.ok ? (
+            <form action={deleteApprovalDoc.bind(null, id)} className="card p-4">
+              <ConfirmSubmitButton
+                variant="secondary"
+                title="Delete this document?"
+                body={<p>The document and its PDF will be removed{owner ? "" : ` (uploaded by ${doc.ownerName})`}. This can&apos;t be undone.</p>}
+                confirm="Delete document"
+              >
+                Delete document
+              </ConfirmSubmitButton>
+            </form>
+          ) : (
+            canEdit && <p className="px-1 text-xs text-slate-500">Can&apos;t be deleted: {del.why}</p>
+          )}
+
           <section className="card">
             <h2 className="border-b border-slate-200 px-4 py-2.5 text-sm font-semibold text-navy">Activity</h2>
             <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto text-sm">
               {activity.map((a) => {
-                const d = (a.details ?? {}) as { remarks?: string; file?: string };
+                const d = (a.details ?? {}) as { remarks?: string; file?: string; title?: unknown; reference?: unknown; expiresOn?: unknown; description?: unknown };
+                const changed = a.action === "DOC_DETAILS_UPDATED" ? (["title", "reference", "expiresOn", "description"] as const).filter((k) => d[k] !== undefined) : [];
                 return (
                   <li key={a.id} className="px-4 py-2">
                     <b>{a.user ?? "System"}</b> · {labelize(a.action.replace(/^DOC_/, ""))}
                     {d.file && <span className="text-slate-600">: {d.file}</span>}
+                    {changed.length > 0 && <span className="text-slate-600">: {changed.map((k) => (k === "expiresOn" ? "expiry date" : k)).join(", ")}</span>}
                     {d.remarks && <span className="block text-xs italic text-slate-500">“{d.remarks}”</span>}
                     <span className="block text-xs text-slate-500">{fmtDateTime(a.at)}</span>
                   </li>
