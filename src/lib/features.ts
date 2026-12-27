@@ -10,3 +10,15 @@ export const docApprovalsEnabled = () => on("FEATURE_DOC_APPROVALS");
 export function assertDocApprovals() {
   if (!docApprovalsEnabled()) throw new Error("Document approvals are turned off.");
 }
+
+/**
+ * The AI assistant (Ask AI, Super Admins): on only when FEATURE_AI_ASSISTANT is "true" AND an Anthropic API key is
+ * set. Off, nothing is shown and nothing is sent to Anthropic.
+ */
+export const aiAssistantEnabled = () => on("FEATURE_AI_ASSISTANT") && !!process.env.ANTHROPIC_API_KEY?.trim();
+
+/** Questions one person may ask a day (Riyadh), counted from the audit log; AI_ASSISTANT_DAILY_LIMIT, default 100. */
+export const aiAssistantDailyLimit = () => {
+  const n = Number(process.env.AI_ASSISTANT_DAILY_LIMIT);
+  return Number.isInteger(n) && n > 0 ? n : 100;
+};

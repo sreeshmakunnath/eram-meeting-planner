@@ -13,6 +13,7 @@ export function Sidebar({
   vendorApps: initialVendorApps = 0,
   approvals: initialApprovals = 0,
   docApprovals = false,
+  aiAssistant = false,
 }: {
   role: "SUPER_ADMIN" | "ADMIN" | "USER";
   unread?: number;
@@ -21,6 +22,8 @@ export function Sidebar({
   approvals?: number;
   /** The document approvals feature flag (FEATURE_DOC_APPROVALS). */
   docApprovals?: boolean;
+  /** Ask AI: Super Admins, while FEATURE_AI_ASSISTANT is on. */
+  aiAssistant?: boolean;
 }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -57,6 +60,7 @@ export function Sidebar({
         { href: "/", label: "Dashboard" },
         { href: "/notifications", label: "Notifications", badge: unread },
         ...(docApprovals ? [{ href: "/approvals", label: "Documents & Approvals", badge: approvals }] : []),
+        ...(aiAssistant && role === "SUPER_ADMIN" ? [{ href: "/assistant", label: "Ask AI" }] : []),
       ],
     },
     {
