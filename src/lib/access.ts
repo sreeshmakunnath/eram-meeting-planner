@@ -41,6 +41,18 @@ export const teamOf = (userId: number): SQL => sql`(
   select id from team where id <> ${userId}
 )`;
 
+/** Everyone above the user in the reporting lines: their managers, those managers' managers, and so on. */
+export async function aboveIds(userId: number) {
+  const res = await db.execute<{ id: number }>(sql`
+    with recursive up(id) as (
+      select um.manager_id from user_managers um where um.user_id = ${userId}
+      union
+      select um.manager_id from user_managers um join up on um.user_id = up.id
+    )
+    select id from up where id <> ${userId}`);
+  return res.rows.map((r) => Number(r.id));
+}
+
 export async function teamIds(userId: number) {
   const res = await db.execute<{ id: number }>(sql`select id from ${teamOf(userId)} as t(id)`);
   return res.rows.map((r) => Number(r.id));

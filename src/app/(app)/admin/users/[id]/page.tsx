@@ -103,6 +103,11 @@ export default async function EditUserPage(props: { params: Promise<{ id: string
     userBuIds(id),
     db.select({ id: schema.userManagers.managerId }).from(schema.userManagers).where(eq(schema.userManagers.userId, id)),
   ]);
+  const reports = await db
+    .select({ id: schema.userManagers.userId })
+    .from(schema.userManagers)
+    .innerJoin(schema.users, eq(schema.users.id, schema.userManagers.userId))
+    .where(and(eq(schema.userManagers.managerId, id), eq(schema.users.status, "ACTIVE")));
   const locked = user.lockedUntil && user.lockedUntil > new Date();
   // After a handover: the summary the action wrote (plain text, shown as text).
   const msg = searchParams.msg === "handover" ? { tone: "ok" as const, text: (searchParams.s ?? "Deactivated.").slice(0, 900) } : searchParams.msg ? messages[searchParams.msg] : undefined;
@@ -146,7 +151,7 @@ export default async function EditUserPage(props: { params: Promise<{ id: string
         )}
       </div>
       <OpenBids me={me} userId={id} name={user.fullName} />
-      <UserForm me={me} action={updateUser} user={user} groupIds={memberships.map((m) => m.groupId)} buIds={buIds} managerIds={managers.map((m) => m.id)} />
+      <UserForm me={me} action={updateUser} user={user} groupIds={memberships.map((m) => m.groupId)} buIds={buIds} managerIds={managers.map((m) => m.id)} reportIds={reports.map((r) => r.id)} />
     </>
   );
 }

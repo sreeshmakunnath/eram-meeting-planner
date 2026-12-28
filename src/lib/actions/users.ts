@@ -7,7 +7,7 @@ import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
 import { notifyApprovalTurn } from "@/lib/approvals";
 import { countText, HANDOVER_LABEL, HANDOVER_TYPES, handoverHref, handoverItems, moveItems, splitEligible, type HandoverItem, type HandoverPlan, type HandoverType } from "@/lib/handover";
-import { canManageUser, mergeBuIds, teamIds, userBuIds } from "@/lib/access";
+import { aboveIds, canManageUser, mergeBuIds, teamIds, userBuIds } from "@/lib/access";
 import { isSuperAdmin, requireAdmin, type SessionUser } from "@/lib/auth";
 import { FormError, int, ints, isEmail, req, str, toFormError } from "@/lib/form";
 import { appUrl, button, esc, sendMail } from "@/lib/mail";
@@ -93,6 +93,58 @@ async function setManagers(actor: SessionUser, userId: number | null, managerIds
     await db.delete(schema.userManagers).where(eq(schema.userManagers.userId, id));
     if (ids.length) await db.insert(schema.userManagers).values(ids.map((managerId) => ({ userId: id, managerId })));
     return [...before].sort().join() !== [...ids].sort().join();
+  };
+}
+
+/**
+ * Replaces the user's direct reports (active people only; inactive ones are left as they are), from the user's
+ * own page. The same rules as picking managers from the other side: no one who is (or will be, with the managers
+ * picked in this save) above the user, and a BU Admin only changes people they manage, adding only people who
+ * share one of the user's units. Checked before anything is saved; returns the write.
+ */
+async function setReports(actor: SessionUser, userId: number, reportIds: number[], managerIds: number[], buIds: number[]) {
+  const um = schema.userManagers;
+  const want = [...new Set(reportIds)].filter((r) => r !== userId);
+  const current = (
+    await db
+      .select({ id: um.userId })
+      .from(um)
+      .innerJoin(schema.users, eq(schema.users.id, um.userId))
+      .where(and(eq(um.managerId, userId), eq(schema.users.status, "ACTIVE")))
+  ).map((r) => r.id);
+  const added = want.filter((r) => !current.includes(r));
+  const removed = current.filter((r) => !want.includes(r));
+  if (!added.length && !removed.length) return async () => [] as number[];
+  if (added.some((r) => managerIds.includes(r))) throw new FormError("Someone can't be both this user's manager and their direct report.");
+  const above = new Set(managerIds);
+  for (const m of managerIds) for (const a of await aboveIds(m)) above.add(a);
+  if (added.some((r) => above.has(r))) throw new FormError("A direct report can't be someone this user reports to, directly or higher up.");
+  if (added.length) {
+    const active = await db.select({ id: schema.users.id }).from(schema.users).where(and(inArray(schema.users.id, added), eq(schema.users.status, "ACTIVE")));
+    if (active.length < added.length) throw new FormError("Direct reports must be active users.");
+  }
+  if (!isSuperAdmin(actor)) {
+    for (const r of [...added, ...removed])
+      if (!(await canManageUser(actor, r))) throw new FormError("You can only change direct reports who belong only to your business units. A Super Admin can change the others.");
+    if (added.length) {
+      const ok = buIds.length
+        ? (
+            await db
+              .selectDistinct({ id: schema.userBusinessUnits.userId })
+              .from(schema.userBusinessUnits)
+              .where(and(inArray(schema.userBusinessUnits.userId, added), inArray(schema.userBusinessUnits.businessUnitId, buIds)))
+          ).map((r) => r.id)
+        : [];
+      if (added.some((r) => !ok.includes(r))) throw new FormError("Direct reports must share one of this user's business units. A Super Admin can set others.");
+    }
+  }
+  return async () => {
+    if (removed.length) await db.delete(um).where(and(eq(um.managerId, userId), inArray(um.userId, removed)));
+    if (added.length) await db.insert(um).values(added.map((r) => ({ userId: r, managerId: userId }))).onConflictDoNothing();
+    // On each report's own record too, since their managers changed.
+    for (const r of added) await audit(actor.id, "USER_UPDATED", "user", r, { changed: ["managers"], managerAdded: userId, from: "manager's page" });
+    for (const r of removed) await audit(actor.id, "USER_UPDATED", "user", r, { changed: ["managers"], managerRemoved: userId, from: "manager's page" });
+    return [...added, ...removed];
   };
 }
 
@@ -182,10 +234,13 @@ export async function updateUser(_: ActionState, fd: FormData): Promise<ActionSt
     const buBefore = await userBuIds(id);
     const buIds = await readBusinessUnits(fd, admin, data.businessUnitId, id);
     const saveManagers = await setManagers(admin, id, ints(fd, "managerIds"), buIds);
+    // Only the edit form has the direct-reports list; its marker tells an empty list from a missing one.
+    const saveReports = fd.has("reportsField") ? await setReports(admin, id, ints(fd, "reportIds"), ints(fd, "managerIds"), buIds) : async () => [] as number[];
     await db.update(schema.users).set({ ...data, updatedById: admin.id }).where(eq(schema.users.id, id));
     await setBusinessUnits(id, buIds);
     const released = await releaseOutsideUnits(admin.id, id, buIds);
     const managersChanged = await saveManagers(id);
+    const reportsChanged = await saveReports();
     if (password) {
       // A new password also clears any lockout so the user can sign in with it right away.
       await db.update(schema.users).set({ passwordHash: await hashPassword(password), failedLogins: 0, lockedUntil: null }).where(eq(schema.users.id, id));
@@ -195,8 +250,10 @@ export async function updateUser(_: ActionState, fd: FormData): Promise<ActionSt
     const changed = Object.keys(data).filter((k) => String(before[k as keyof typeof before] ?? "") !== String(data[k as keyof typeof data] ?? ""));
     if ([...buBefore].sort().join() !== [...buIds].sort().join()) changed.push("businessUnits");
     if (managersChanged) changed.push("managers");
+    if (reportsChanged.length) changed.push("directReports");
     await audit(admin.id, "USER_UPDATED", "user", id, { changed, groupsAdded: groups.added, groupsRemoved: groups.removed });
     revalidatePath("/admin/users");
+    revalidatePath(`/admin/users/${id}`);
     const note = released.length ? ` They're no longer account owner of ${released.join(", ")} (outside their business units).` : "";
     return { ok: (password ? "User saved and password changed." : "User saved.") + note };
   } catch (e) {
