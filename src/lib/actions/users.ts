@@ -5,12 +5,13 @@ import { redirect } from "next/navigation";
 import type { ActionState } from "@/components/action-form";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
-import { canControlBid, canManageUser, mergeBuIds, teamIds, userBuIds } from "@/lib/access";
+import { notifyApprovalTurn } from "@/lib/approvals";
+import { countText, HANDOVER_LABEL, HANDOVER_TYPES, handoverHref, handoverItems, moveItems, splitEligible, type HandoverItem, type HandoverPlan, type HandoverType } from "@/lib/handover";
+import { canManageUser, mergeBuIds, teamIds, userBuIds } from "@/lib/access";
 import { isSuperAdmin, requireAdmin, type SessionUser } from "@/lib/auth";
 import { FormError, int, ints, isEmail, req, str, toFormError } from "@/lib/form";
 import { appUrl, button, esc, sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
-import { OPEN_BID_STAGES } from "@/lib/bids";
 import { hashPassword, passwordProblem } from "@/lib/password";
 import { sendResetEmail, sendWelcomeEmail } from "@/lib/auth-emails";
 
@@ -205,38 +206,119 @@ export async function updateUser(_: ActionState, fd: FormData): Promise<ActionSt
 
 export async function setUserStatus(id: number, status: "ACTIVE" | "INACTIVE") {
   const admin = await requireAdmin();
-  let leftOver: { id: number; businessUnitId: number; confidential: boolean }[] = [];
   if (!(await canManageUser(admin, id))) redirect("/admin/users?msg=denied");
-  if (id === admin.id && status === "INACTIVE") redirect(`/admin/users/${id}?msg=self`);
-  if (status === "INACTIVE") {
-    // Keep at least one active Super Admin.
+  // Deactivating always goes through the handover page, so nothing the user holds is forgotten.
+  if (status === "INACTIVE") redirect(`/admin/users/${id}/deactivate`);
+  await db.update(schema.users).set({ status, updatedById: admin.id }).where(eq(schema.users.id, id));
+  await audit(admin.id, "USER_ACTIVATED", "user", id);
+  revalidatePath("/admin/users");
+  redirect(`/admin/users/${id}?msg=activated`);
+}
+
+/**
+ * Hands a leaving user's work to others and deactivates them, in one transaction. One person can take
+ * everything ("toUserId"), with a different person or "keep" per type ("to_<type>"). Open bids must move; the
+ * rest may stay. Only what this Admin may edit is moved; the rest, and what was left or couldn't go to the
+ * chosen person, is reported to the Admins of those units and the Super Admins.
+ */
+export async function deactivateWithHandover(id: number, _: ActionState, fd: FormData): Promise<ActionState> {
+  let summary = "";
+  try {
+    const admin = await requireAdmin();
+    if (!(await canManageUser(admin, id))) throw new FormError("You can't manage this user.");
+    if (id === admin.id) throw new FormError("You can't deactivate yourself.");
     const [target] = await db.select().from(schema.users).where(eq(schema.users.id, id));
-    if (target?.role === "SUPER_ADMIN") {
+    if (!target) throw new FormError("User not found.");
+    if (target.status !== "ACTIVE") throw new FormError("This user is already inactive.");
+    if (target.role === "SUPER_ADMIN") {
       const others = await db
         .select({ id: schema.users.id })
         .from(schema.users)
         .where(and(eq(schema.users.role, "SUPER_ADMIN"), eq(schema.users.status, "ACTIVE"), ne(schema.users.id, id)));
-      if (!others.length) redirect(`/admin/users/${id}?msg=lastadmin`);
+      if (!others.length) throw new FormError("This is the only active Super Admin. Make someone else a Super Admin first.");
     }
-    // Open bids must be handed over first, or nobody would be working on them. Only the bids this Admin may
-    // edit are considered: the existence of bids in other units is never revealed to them. Those go to the
-    // Admins of their units (and Super Admins) as a notice once the user is deactivated.
-    const open = await db
-      .select({ id: schema.bids.id, businessUnitId: schema.bids.businessUnitId, ownerId: schema.bids.ownerId, confidential: schema.bids.confidential, createdById: schema.bids.createdById })
-      .from(schema.bids)
-      .where(and(eq(schema.bids.ownerId, id), inArray(schema.bids.stage, OPEN_BID_STAGES)));
-    for (const bid of open) if (await canControlBid(admin, bid)) redirect(`/admin/users/${id}?msg=hasbids`);
-    leftOver = open;
-  }
-  await db.update(schema.users).set({ status, updatedById: admin.id }).where(eq(schema.users.id, id));
-  await audit(admin.id, status === "ACTIVE" ? "USER_ACTIVATED" : "USER_DEACTIVATED", "user", id);
-  if (leftOver.length) await tellUnitsToTransfer(id, leftOver);
-  if (status === "INACTIVE") {
-    await db.delete(schema.bidTeam).where(eq(schema.bidTeam.userId, id));
-    await db.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, id)); // their devices stop getting pushes
+
+    // Who takes each type: the per-type pick, else the person for everything; "keep" leaves it.
+    const all = int(fd, "toUserId");
+    const pick = (type: HandoverType) => {
+      const v = str(fd, `to_${type}`);
+      if (v === "keep") return null;
+      const n = v ? Number(v) : all;
+      return n && Number.isInteger(n) ? n : null;
+    };
+    const wanted = [...new Set(HANDOVER_TYPES.map(pick).filter((n): n is number => n != null))];
+    if (wanted.includes(id)) throw new FormError("Pick someone other than the person leaving.");
+    const active = wanted.length ? (await db.select({ id: schema.users.id, name: schema.users.fullName }).from(schema.users).where(and(inArray(schema.users.id, wanted), eq(schema.users.status, "ACTIVE")))) : [];
+    if (active.length < wanted.length) throw new FormError("Everyone you pick must be an active user.");
+    const nameOf = new Map(active.map((u) => [u.id, u.name]));
+
+    const plan = await handoverItems(admin, id);
+    const moves: { type: HandoverType; to: number; items: HandoverItem[] }[] = [];
+    const left: { type: HandoverType; items: HandoverItem[]; why: "kept" | "ineligible" }[] = [];
+    for (const type of HANDOVER_TYPES) {
+      const items = plan[type].items;
+      if (!items.length) continue;
+      const to = pick(type);
+      if (type === "bids") {
+        if (!to) throw new FormError(`Pick who takes the ${countText("bids", items.length)}: open bids always need an owner.`);
+        const { no } = await splitEligible(admin, type, items, to);
+        if (no.length)
+          throw new FormError(
+            `${nameOf.get(to)} isn't an active member of the business unit of: ${no.slice(0, 5).map((x) => x.label).join(", ")}${no.length > 5 ? ` and ${no.length - 5} more` : ""}. Pick someone else for open bids, or move those bids one by one from each bid.`,
+          );
+        moves.push({ type, to, items });
+        continue;
+      }
+      if (!to) {
+        left.push({ type, items, why: "kept" });
+        continue;
+      }
+      const { ok, no } = await splitEligible(admin, type, items, to);
+      if (ok.length) moves.push({ type, to, items: ok });
+      if (no.length) left.push({ type, items: no, why: "ineligible" });
+    }
+
+    await db.transaction(async (tx) => {
+      for (const m of moves) await moveItems(tx, admin, m.type, m.items, id, m.to);
+      await tx.update(schema.users).set({ status: "INACTIVE", updatedById: admin.id }).where(eq(schema.users.id, id));
+      await tx.delete(schema.bidTeam).where(eq(schema.bidTeam.userId, id));
+      await tx.delete(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, id)); // their devices stop getting pushes
+    });
+
+    // After the commit: the record of what moved, and word to the people who received it.
+    for (const m of moves) {
+      await audit(admin.id, "USER_HANDOVER", "user", id, { type: m.type, count: m.items.length, to: m.to, toName: nameOf.get(m.to), ids: m.items.map((x) => x.id).slice(0, 200) });
+      if (m.type === "bids") for (const x of m.items) await audit(admin.id, "BID_UPDATED", "bid", x.id, { title: x.label, changed: ["ownerId"], owner: { from: id, to: m.to }, reason: "Owner deactivated" });
+      if (m.type === "clients") for (const x of m.items) await audit(admin.id, "CLIENT_UPDATED", "client", x.id, { name: x.label, changed: ["accountOwnerId"], reason: "Account owner deactivated" });
+      await notify([m.to], {
+        kind: "HANDOVER",
+        title: `${countText(m.type, m.items.length)} handed to you`,
+        body: `${admin.name} handed ${target.fullName}'s ${m.items.length === 1 ? HANDOVER_LABEL[m.type].one : HANDOVER_LABEL[m.type].many} to you${m.items.length === 1 ? `: ${m.items[0].label}` : ""}.`,
+        href: handoverHref(m.type, m.items, m.to),
+        actorId: admin.id,
+      });
+      if (m.type === "approvals") for (const x of m.items) if (x.pending) await notifyApprovalTurn({ id: x.docId!, title: x.docTitle ?? x.label, ownerName: x.ownerName ?? "" }, m.to, admin.id);
+    }
+    await audit(admin.id, "USER_DEACTIVATED", "user", id, { handover: Object.fromEntries(moves.map((m) => [m.type, m.items.length])) });
+    await tellUnitsLeftOver(admin, id, target.fullName, plan, left);
+
+    const moved = moves.map((m) => countText(m.type, m.items.length) + (wanted.length > 1 ? ` to ${nameOf.get(m.to)}` : ""));
+    const leftText = left.map((l) => `${countText(l.type, l.items.length)}${l.why === "ineligible" ? " (the chosen person can't take them)" : ""}`);
+    const hiddenN = HANDOVER_TYPES.reduce((a, t) => a + plan[t].hidden.length, 0);
+    summary = [
+      `${target.fullName} is deactivated.`,
+      moved.length ? `Moved${wanted.length === 1 ? ` to ${nameOf.get(wanted[0])}` : ""}: ${moved.join(", ")}.` : "Nothing needed moving.",
+      leftText.length ? `Left with them: ${leftText.join(", ")}.` : "",
+      hiddenN ? `${hiddenN} other item${hiddenN === 1 ? "" : "s"} you can't manage: their units' Admins and the Super Admins have been told.` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  } catch (e) {
+    return toFormError(e);
   }
   revalidatePath("/admin/users");
-  redirect(`/admin/users/${id}?msg=${status === "ACTIVE" ? "activated" : "deactivated"}`);
+  revalidatePath(`/admin/users/${id}`);
+  redirect(`/admin/users/${id}?msg=handover&s=${encodeURIComponent(summary.slice(0, 900))}`);
 }
 
 export async function unlockUser(id: number) {
@@ -260,26 +342,33 @@ export async function sendPasswordLink(id: number) {
 }
 
 /**
- * A deactivated user still owns open bids the deactivating Admin couldn't see: tell the Admins of those units
- * and the Super Admins (each sees only the count for units they're allowed to see).
+ * After a deactivation: tell the Admins of each unit what the user still holds there (items the deactivating
+ * Admin couldn't move, or left as is), and the Super Admins the whole count. Confidential bids are counted for
+ * Super Admins only; documents and people (no unit) only for Super Admins.
  */
-async function tellUnitsToTransfer(userId: number, bids: { id: number; businessUnitId: number; confidential: boolean }[]) {
-  const [user] = await db.select({ fullName: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, userId));
-  const units = [...new Set(bids.map((b) => b.businessUnitId))];
-  const supers = (await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.role, "SUPER_ADMIN"), eq(schema.users.status, "ACTIVE")))).map((u) => u.id);
-  const body = (n: number) => `${user?.fullName ?? "A user"} was deactivated and still owns ${n} open bid${n === 1 ? "" : "s"}. Transfer ${n === 1 ? "it" : "them"} from their user page.`;
-  for (const bu of units) {
-    // Confidential bids are counted for Super Admins only
-    const n = bids.filter((b) => b.businessUnitId === bu && !b.confidential).length;
-    if (!n) continue;
+async function tellUnitsLeftOver(actor: SessionUser, userId: number, name: string, plan: HandoverPlan, left: { type: HandoverType; items: HandoverItem[] }[]) {
+  const rows: { type: HandoverType; unitId: number | null; confidential: boolean }[] = [];
+  for (const t of HANDOVER_TYPES) for (const h of plan[t].hidden) rows.push({ type: t, unitId: h.unitId, confidential: !!h.confidential });
+  for (const l of left) for (const x of l.items) rows.push({ type: l.type, unitId: x.unitId ?? null, confidential: false });
+  if (!rows.length) return;
+  const text = (r: typeof rows) =>
+    HANDOVER_TYPES.map((t) => [t, r.filter((x) => x.type === t).length] as const)
+      .filter(([, n]) => n)
+      .map(([t, n]) => countText(t, n))
+      .join(", ");
+  const href = `/admin/users/${userId}`;
+  for (const bu of [...new Set(rows.map((r) => r.unitId).filter((u): u is number => u != null))]) {
+    const mine = rows.filter((r) => r.unitId === bu && !r.confidential && r.type !== "approvals" && r.type !== "reports" && r.type !== "groups");
+    if (!mine.length) continue;
     const admins = await db
       .select({ id: schema.users.id })
       .from(schema.users)
       .innerJoin(schema.userBusinessUnits, eq(schema.userBusinessUnits.userId, schema.users.id))
-      .where(and(eq(schema.users.role, "ADMIN"), eq(schema.users.status, "ACTIVE"), eq(schema.userBusinessUnits.businessUnitId, bu)));
-    await notify(admins.map((a) => a.id), { kind: "BIDS_TO_TRANSFER", title: "Open bids to transfer", body: body(n), href: `/admin/users/${userId}` });
+      .where(and(eq(schema.users.role, "ADMIN"), eq(schema.users.status, "ACTIVE"), eq(schema.userBusinessUnits.businessUnitId, bu), ne(schema.users.id, actor.id)));
+    await notify(admins.map((a) => a.id), { kind: "BIDS_TO_TRANSFER", title: `${name} was deactivated`, body: `Still with them in your unit: ${text(mine)}. Reassign from each item.`, href, actorId: actor.id });
   }
-  await notify(supers, { kind: "BIDS_TO_TRANSFER", title: "Open bids to transfer", body: body(bids.length), href: `/admin/users/${userId}` });
+  const supers = (await db.select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.role, "SUPER_ADMIN"), eq(schema.users.status, "ACTIVE"), ne(schema.users.id, actor.id)))).map((u) => u.id);
+  await notify(supers, { kind: "BIDS_TO_TRANSFER", title: `${name} was deactivated`, body: `Still with them: ${text(rows)}.`, href, actorId: actor.id });
 }
 
 /**

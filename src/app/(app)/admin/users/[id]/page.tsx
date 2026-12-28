@@ -90,7 +90,7 @@ async function OpenBids({ me, userId, name }: { me: SessionUser; userId: number;
   );
 }
 
-export default async function EditUserPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string }> }) {
+export default async function EditUserPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string; s?: string }> }) {
   const params = await props.params;
   const searchParams = await props.searchParams;
   const me = await requireAdmin();
@@ -104,7 +104,8 @@ export default async function EditUserPage(props: { params: Promise<{ id: string
     db.select({ id: schema.userManagers.managerId }).from(schema.userManagers).where(eq(schema.userManagers.userId, id)),
   ]);
   const locked = user.lockedUntil && user.lockedUntil > new Date();
-  const msg = searchParams.msg ? messages[searchParams.msg] : undefined;
+  // After a handover: the summary the action wrote (plain text, shown as text).
+  const msg = searchParams.msg === "handover" ? { tone: "ok" as const, text: (searchParams.s ?? "Deactivated.").slice(0, 900) } : searchParams.msg ? messages[searchParams.msg] : undefined;
 
   return (
     <>
@@ -132,11 +133,17 @@ export default async function EditUserPage(props: { params: Promise<{ id: string
             <button className="btn-secondary">Unlock account</button>
           </form>
         )}
-        <form action={setUserStatus.bind(null, id, user.status === "ACTIVE" ? "INACTIVE" : "ACTIVE")}>
-          <button className={user.status === "ACTIVE" ? "btn-danger" : "btn-secondary"}>
-            {user.status === "ACTIVE" ? "Deactivate user" : "Activate user"}
-          </button>
-        </form>
+        {user.status === "ACTIVE" ? (
+          id !== me.id && (
+            <Link href={`/admin/users/${id}/deactivate`} className="btn-danger">
+              Deactivate user…
+            </Link>
+          )
+        ) : (
+          <form action={setUserStatus.bind(null, id, "ACTIVE")}>
+            <button className="btn-secondary">Activate user</button>
+          </form>
+        )}
       </div>
       <OpenBids me={me} userId={id} name={user.fullName} />
       <UserForm me={me} action={updateUser} user={user} groupIds={memberships.map((m) => m.groupId)} buIds={buIds} managerIds={managers.map((m) => m.id)} />
