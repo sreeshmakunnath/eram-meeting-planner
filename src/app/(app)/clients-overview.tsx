@@ -3,7 +3,7 @@ import { AutoSubmitSelect } from "@/components/auto-submit-select";
 import { Donut, HeatTable, KpiTile, OrderedBars } from "@/components/dashboard-charts";
 import { BatchPhaseTable } from "@/components/batch-phase-table";
 import { scopeToBu, selectableBus } from "@/lib/access";
-import { isSuperAdmin, type SessionUser } from "@/lib/auth";
+import type { SessionUser } from "@/lib/auth";
 import { usdShort } from "@/lib/bids";
 import { clientOverview, groupClients, vendorRegOverview, type Group } from "@/lib/client-overview";
 import { todayRiyadh } from "@/lib/meetings";
@@ -137,46 +137,23 @@ export async function ClientsOverview({ me, bu, batch: rawBatch }: { me: Session
 
   return (
     <>
-      {(units.length > 1 || batches.length > 0) && (
+      {batches.length > 0 && (
         <form className="mb-4 flex flex-wrap items-center gap-3">
           <input type="hidden" name="tab" value="clients" />
-          {units.length > 1 && (
-            <>
-              <label htmlFor="bu" className="text-sm font-semibold text-navy">
-                Business unit
-              </label>
-              <AutoSubmitSelect id="bu" name="bu" defaultValue={scoped ? String(scoped.buIds[0]) : ""} className="input w-auto min-w-[14rem]">
-                <option value="">{isSuperAdmin(me) ? "All business units" : "All my business units"}</option>
-                {units.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </AutoSubmitSelect>
-            </>
-          )}
-          {units.length <= 1 && scoped && <input type="hidden" name="bu" value={scoped.buIds[0]} />}
-          {batches.length > 0 && (
-            <>
-              <label htmlFor="batch" className="text-sm font-semibold text-navy">
-                Target batch
-              </label>
-              <AutoSubmitSelect id="batch" name="batch" defaultValue={batch ?? ""} className="input w-auto min-w-[10rem]">
-                <option value="">All batches</option>
-                {batches.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-                <option value="-">No batch</option>
-              </AutoSubmitSelect>
-            </>
-          )}
-          {(unit || batch) && (
-            <span className="text-sm text-slate-500">
-              {[unit ? `${unit.name} only` : null, batch ? `${batch === "-" ? "clients without a target batch" : batch} only` : null].filter(Boolean).join(" · ")}.
-            </span>
-          )}
+          {scoped && <input type="hidden" name="bu" value={scoped.buIds[0]} />}
+          <label htmlFor="batch" className="text-sm font-semibold text-navy">
+            Target batch
+          </label>
+          <AutoSubmitSelect id="batch" name="batch" defaultValue={batch ?? ""} className="input w-auto min-w-[10rem]">
+            <option value="">All batches</option>
+            {batches.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+            <option value="-">No batch</option>
+          </AutoSubmitSelect>
+          {batch && <span className="text-sm text-slate-500">{batch === "-" ? "Clients without a target batch" : batch} only{unit ? `, in ${unit.name}` : ""}.</span>}
         </form>
       )}
 

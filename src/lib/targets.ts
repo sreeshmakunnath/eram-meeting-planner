@@ -182,9 +182,13 @@ export type GroupRow = { id: number; name: string; units: UnitRow[]; months: num
  * Everything the analysis page and its Excel export show: each group with its units' figures, the totals, and
  * the revenue of units that have no target that year (kept apart, so it doesn't inflate anyone's achievement).
  */
-export async function revenueAnalysis(year: number, groupId?: number | null) {
+export async function revenueAnalysis(year: number, groupId?: number | null, buId?: number | null) {
   const done = monthsDone(year);
-  const groups = (await targetGroups(year)).filter((g) => !groupId || g.id === groupId);
+  // One unit picked: its group with only that unit, the group's figures then being the unit's own (a unit is in one group a year).
+  const groups = (await targetGroups(year))
+    .filter((g) => !groupId || g.id === groupId)
+    .map((g) => (buId ? { ...g, units: g.units.filter((u) => u.buId === buId), targetUsd: g.units.find((u) => u.buId === buId)?.annual ?? 0 } : g))
+    .filter((g) => !buId || g.units.length > 0);
   const inGroups = groups.flatMap((g) => g.units.map((u) => u.buId));
   const revenue = await revenueByUnit(inGroups, year);
   const sumMonths = (rows: { months: (number | null)[] }[]) => Array.from({ length: 12 }, (_, i) => rows.reduce((a, r) => a + (r.months[i] ?? 0), 0));
@@ -209,7 +213,7 @@ export async function revenueAnalysis(year: number, groupId?: number | null) {
     const all = await db.select({ buId: r.businessUnitId, name: bu.name, usd: r.revenueUsd }).from(r).innerJoin(bu, eq(bu.id, r.businessUnitId)).where(eq(r.year, year));
     const map = new Map<number, { buId: number; name: string; revenue: number }>();
     for (const x of all) {
-      if (inGroups.includes(x.buId)) continue;
+      if (inGroups.includes(x.buId) || (buId && x.buId !== buId)) continue;
       const e = map.get(x.buId) ?? { buId: x.buId, name: x.name, revenue: 0 };
       e.revenue += x.usd;
       map.set(x.buId, e);

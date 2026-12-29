@@ -27,6 +27,9 @@ import { docApprovalsEnabled } from "@/lib/features";
 import { clientsToApprove } from "@/lib/client-approval";
 import { handoversToDecide } from "@/lib/bid-handovers";
 import { ClientsOverview } from "./clients-overview";
+import { RevenueAnalysisView, type AnalysisLink } from "@/components/revenue-analysis";
+import { MONTH_NAMES } from "@/lib/revenue-labels";
+import { pickYear, revenueAnalysis, targetGroups, yearOptions } from "@/lib/targets";
 import { recentClients } from "@/lib/recent-clients";
 import { OPEN_STATUSES, type TaskStatus } from "@/lib/tasks";
 import { fmtDay, fmtPlainDate, fmtTime, involves, riyadh, STATUS_CHIP, STATUS_LABEL, todayRiyadh, visibleTo } from "@/lib/meetings";
@@ -44,32 +47,148 @@ function Tile({ label, value, href }: { label: string; value: number | string; h
 const count = sql<number>`count(*)`.mapWith(Number);
 const m = schema.meetings;
 
-export default async function Dashboard(props: { searchParams: Promise<{ denied?: string; tab?: string; bu?: string; batch?: string }> }) {
+type DashboardParams = { denied?: string; tab?: string; bu?: string; batch?: string; year?: string; group?: string; view?: string; chart?: string };
+
+export default async function Dashboard(props: { searchParams: Promise<DashboardParams> }) {
   const searchParams = await props.searchParams;
   const me = await requireUser();
   const admin = isAdmin(me);
-  const tab = admin && (searchParams.tab === "org" || searchParams.tab === "clients") ? searchParams.tab : "mine";
+  const sa = isSuperAdmin(me);
+  const tab =
+    admin && (searchParams.tab === "org" || searchParams.tab === "clients" || (sa && searchParams.tab === "revenue")) ? (searchParams.tab as "org" | "clients" | "revenue") : "mine";
+  // One business unit for every overview tab: it stays picked when switching tabs, until Reset.
+  const units = admin ? await selectableBus(me) : [];
+  const scoped = admin ? scopeToBu(me, Number(searchParams.bu)) : null;
+  const buId = scoped ? scoped.buIds[0] : null;
+  const unit = buId ? units.find((u) => u.id === buId) : undefined;
+  const bu = buId ? String(buId) : undefined;
+  const tabHref = (t: string) => `/?${new URLSearchParams({ ...(t === "mine" ? {} : { tab: t }), ...(bu ? { bu } : {}) })}`.replace(/\?$/, "");
+  const filtered = !!bu || !!searchParams.batch || !!searchParams.year || !!searchParams.group;
+  const pdfTitle = { mine: undefined, org: sa ? "Organisation overview" : "Business unit overview", clients: "Clients overview", revenue: "Revenue analysis" }[tab];
 
   return (
     <>
       <PageHeader
         title={`Welcome, ${me.name.split(" ")[0]}`}
-        subtitle={admin ? `Your work and the ${isSuperAdmin(me) ? "organisation" : "business unit"} overview.` : "Your dashboard."}
-        actions={tab === "org" ? <PdfButton title={isSuperAdmin(me) ? "Organisation overview" : "Business unit overview"} orientation="landscape" /> : tab === "clients" ? <PdfButton title="Clients overview" orientation="landscape" /> : undefined}
+        subtitle={admin ? `Your work and the ${sa ? "organisation" : "business unit"} overview.` : "Your dashboard."}
+        actions={pdfTitle ? <PdfButton title={unit ? `${pdfTitle} · ${unit.name}` : pdfTitle} orientation="landscape" /> : undefined}
       />
       {searchParams.denied && <Notice tone="error">That page is for Admins only.</Notice>}
       {admin && (
         <Tabs
-          active={tab === "mine" ? "/" : `/?tab=${tab}`}
+          active={tabHref(tab)}
           items={[
-            { href: "/", label: "My work" },
-            { href: "/?tab=org", label: isSuperAdmin(me) ? "Organisation overview" : "Business unit overview" },
-            { href: "/?tab=clients", label: "Clients overview" },
+            { href: tabHref("mine"), label: "My work" },
+            { href: tabHref("org"), label: sa ? "Organisation overview" : "Business unit overview" },
+            { href: tabHref("clients"), label: "Clients overview" },
+            ...(sa ? [{ href: tabHref("revenue"), label: "Revenue analysis" }] : []),
           ]}
         />
       )}
-      {tab === "org" ? <OrgOverview me={me} bu={searchParams.bu} /> : tab === "clients" ? <ClientsOverview me={me} bu={searchParams.bu} batch={searchParams.batch} /> : <MyWork me={me} />}
+      {tab !== "mine" && units.length > 1 && (
+        <form className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-slate-200 bg-slate-50 px-3 py-2">
+          <input type="hidden" name="tab" value={tab} />
+          {tab === "revenue" && searchParams.year && <input type="hidden" name="year" value={searchParams.year} />}
+          <label htmlFor="bu" className="text-sm font-semibold text-navy">
+            Business unit
+          </label>
+          <AutoSubmitSelect id="bu" name="bu" defaultValue={bu ?? ""} className="input w-auto min-w-[14rem]">
+            <option value="">{sa ? "All business units" : "All my business units"}</option>
+            {units.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </AutoSubmitSelect>
+          <noscript>
+            <button className="btn-secondary">Show</button>
+          </noscript>
+          <span className="text-sm text-slate-500">{unit ? `Every overview tab shows ${unit.name} only.` : "Applies to every overview tab."}</span>
+          {filtered && (
+            <Link href={`/?tab=${tab}`} className="link ml-auto text-sm">
+              Reset filters
+            </Link>
+          )}
+        </form>
+      )}
+      {tab === "org" ? (
+        <OrgOverview me={me} bu={bu} />
+      ) : tab === "clients" ? (
+        <ClientsOverview me={me} bu={bu} batch={searchParams.batch} />
+      ) : tab === "revenue" ? (
+        <RevenueTab sp={searchParams} unit={unit} />
+      ) : (
+        <MyWork me={me} />
+      )}
     </>
+  );
+}
+
+/** Super Admin dashboard tab: the revenue analysis, for all units or the one picked above. */
+async function RevenueTab({ sp, unit }: { sp: DashboardParams; unit?: { id: number; name: string } }) {
+  const year = pickYear(sp.year);
+  const allGroups = await targetGroups(year);
+  const groupId = !unit && allGroups.some((g) => g.id === Number(sp.group)) ? Number(sp.group) : null;
+  const a = await revenueAnalysis(year, groupId, unit?.id);
+  const view = sp.view === "months" ? "months" : sp.view === "quarters" ? "quarters" : "overview";
+  const byQuarter = sp.chart === "quarter";
+  const href = (to: AnalysisLink) =>
+    `/?${new URLSearchParams({
+      tab: "revenue",
+      ...(unit ? { bu: String(unit.id) } : {}),
+      ...(sp.year ? { year: String(year) } : {}),
+      ...((to.group ?? groupId) ? { group: String(to.group ?? groupId) } : {}),
+      ...(to.view ? { view: to.view } : {}),
+      ...(to.chart ? { chart: to.chart } : {}),
+    })}`;
+  const period = a.done ? `January–${MONTH_NAMES[a.done - 1]}` : "no month completed yet";
+
+  return (
+    <div className="space-y-4">
+      <form className="flex flex-wrap items-center gap-3">
+        <input type="hidden" name="tab" value="revenue" />
+        {unit && <input type="hidden" name="bu" value={unit.id} />}
+        {view !== "overview" && <input type="hidden" name="view" value={view} />}
+        {view === "overview" && byQuarter && <input type="hidden" name="chart" value="quarter" />}
+        <label htmlFor="year" className="text-sm font-semibold text-navy">
+          Year
+        </label>
+        <AutoSubmitSelect id="year" name="year" defaultValue={String(year)} className="input w-auto">
+          {yearOptions().map((y) => (
+            <option key={y} value={y}>
+              {y}
+            </option>
+          ))}
+        </AutoSubmitSelect>
+        {!unit && allGroups.length > 1 && (
+          <>
+            <label htmlFor="group" className="text-sm font-semibold text-navy">
+              Group
+            </label>
+            <AutoSubmitSelect id="group" name="group" defaultValue={groupId ? String(groupId) : ""} className="input w-auto">
+              <option value="">All groups</option>
+              {allGroups.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </AutoSubmitSelect>
+          </>
+        )}
+        <span className="text-sm text-slate-500">Year to date counts completed months ({period}).</span>
+        <span className="ml-auto flex gap-3 text-sm">
+          {unit && (
+            <Link href={`/revenue?bu=${unit.id}&year=${year}`} className="link">
+              {unit.name} revenue →
+            </Link>
+          )}
+          <a href={`/api/targets/export?${new URLSearchParams({ year: String(year), ...(groupId ? { group: String(groupId) } : {}), ...(unit ? { bu: String(unit.id) } : {}) })}`} className="link">
+            Export to Excel
+          </a>
+        </span>
+      </form>
+      <RevenueAnalysisView a={a} year={year} groupId={groupId} view={view} byQuarter={byQuarter} single={unit} href={href} />
+    </div>
   );
 }
 
@@ -520,26 +639,6 @@ async function OrgOverview({ me, bu }: { me: SessionUser; bu?: string }) {
 
   return (
     <>
-      {units.length > 1 && (
-        <form className="mb-4 flex flex-wrap items-center gap-3">
-          <input type="hidden" name="tab" value="org" />
-          <label htmlFor="bu" className="text-sm font-semibold text-navy">
-            Business unit
-          </label>
-          <AutoSubmitSelect id="bu" name="bu" defaultValue={scoped ? String(scoped.buIds[0]) : ""} className="input w-auto min-w-[14rem]">
-            <option value="">{isSuperAdmin(me) ? "All business units" : "All my business units"}</option>
-            {units.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </AutoSubmitSelect>
-          <noscript>
-            <button className="btn-secondary">Show</button>
-          </noscript>
-          {unit && <span className="text-sm text-slate-500">Clients, meetings, tasks, vendor registrations and bids of {unit.name} only.</span>}
-        </form>
-      )}
 
       <div className="mb-4 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <KpiTile

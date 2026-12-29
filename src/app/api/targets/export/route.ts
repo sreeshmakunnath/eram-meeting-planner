@@ -20,7 +20,10 @@ export async function GET(req: Request) {
   const year = pickYear(sp.get("year") ?? undefined);
   const groups = await targetGroups(year);
   const groupId = groups.some((g) => g.id === Number(sp.get("group"))) ? Number(sp.get("group")) : null;
-  const a = await revenueAnalysis(year, groupId);
+  // One business unit (the dashboard's Revenue tab): its own row and its group's name.
+  const buId = Number(sp.get("bu")) || null;
+  const unitName = buId ? groups.flatMap((g) => g.units).find((u) => u.buId === buId)?.name : undefined;
+  const a = await revenueAnalysis(year, buId ? null : groupId, buId);
 
   const row = (group: string, unit: string, share: number | null, f: (typeof a.groups)[number] | (typeof a.groups)[number]["units"][number], months: (number | null)[]) => [
     group,
@@ -43,7 +46,7 @@ export async function GET(req: Request) {
   const buf = await buildWorkbook({
     sheet: `Revenue ${year}`,
     title: `ERAM HOLDINGS | REVENUE AGAINST TARGET ${year}`,
-    subtitle: `USD · ${groupId ? groups.find((g) => g.id === groupId)?.name : "All groups"} · year to date = ${a.done ? `January–${MONTH_NAMES[a.done - 1]}` : "no month completed"} · exported ${todayRiyadh()} by ${me.name}`,
+    subtitle: `USD · ${unitName ?? (buId ? "Unit without a target" : groupId ? groups.find((g) => g.id === groupId)?.name : "All groups")} · year to date = ${a.done ? `January–${MONTH_NAMES[a.done - 1]}` : "no month completed"} · exported ${todayRiyadh()} by ${me.name}`,
     columns: [
       { header: "Group", width: 18 },
       { header: "Unit", width: 22 },
