@@ -2,9 +2,11 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Badge, fmtDateTime, labelize, Notice, PageHeader, Tabs } from "@/components/ui";
+import { CommentThread } from "@/components/comment-thread";
+import { bidComments } from "../bid-panel";
 import { db, schema } from "@/db";
 import { allowedBuIds, bidVisibleTo, canControlBid, canEditBid, contactVisibleTo } from "@/lib/access";
-import { addBidDocument, deleteBid, removeBidDocument, addBidTeamMember, removeBidTeamMember } from "@/lib/actions/bids";
+import { addBidComment, addBidDocument, deleteBid, removeBidDocument, addBidTeamMember, removeBidTeamMember } from "@/lib/actions/bids";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DocAddForm } from "@/components/doc-add-form";
 import { requireUser } from "@/lib/auth";
@@ -20,7 +22,7 @@ import { CommercialForm, OverviewForm, StageForm } from "./bid-forms";
 /** A file size for people: 340 KB, 2.4 MB. */
 const fileSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
 
-const TABS = ["overview", "commercial", "documents", "activity"] as const;
+const TABS = ["overview", "commercial", "documents", "comments", "activity"] as const;
 
 export default async function BidPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string; msg?: string }> }) {
   const [{ id: idStr }, sp] = await Promise.all([props.params, props.searchParams]);
@@ -84,6 +86,7 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
       .orderBy(asc(schema.bidDocuments.createdAt)),
   ]);
   const projects = tab === "overview" ? await projectOptions(clients.map((c) => c.id)) : [];
+  const comments = await bidComments(id);
   const [handovers, [origin]] = await Promise.all([
     handoverLog(id),
     bid.originatedById
@@ -215,6 +218,7 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
               { href: base, label: "Overview" },
               { href: `${base}?tab=commercial`, label: "Commercial" },
               { href: `${base}?tab=documents`, label: `Documents${documents.length ? ` (${documents.length})` : ""}` },
+              { href: `${base}?tab=comments`, label: `Comments${comments.length ? ` (${comments.length})` : ""}` },
               { href: `${base}?tab=activity`, label: "Activity" },
             ]}
           />
@@ -286,6 +290,11 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
                 </div>
               )}
             </div>
+          )}
+          {tab === "comments" && (
+            <section className="card">
+              <CommentThread comments={comments} action={addBidComment.bind(null, id)} hint="The owner and bid team are notified. Type @name to tell anyone else who can see the bid." />
+            </section>
           )}
           {tab === "activity" && (
             <section className="card">

@@ -24,6 +24,8 @@ import {
   BID_STAGE_GROUPS,
 } from "@/lib/bids";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
+import { CommentsButton } from "@/components/side-panel";
+import { BidPanel } from "./bid-panel";
 
 type Search = {
   q?: string;
@@ -36,6 +38,8 @@ type Search = {
   to?: string;
   by?: string;
   mine?: string; msg?: string;
+  /** A bid's details and comments in a side panel over the list. */
+  peek?: string;
   /** Super Admins: "only" = confidential bids only, "hide" = leave them out. */
   conf?: string;
   /** "board": columns by stage instead of the table. */
@@ -126,6 +130,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         issueDate: b.issueDate,
         submittedDate: b.submittedDate,
         closedAt: b.closedAt,
+        comments: sql<number>`(select count(*) from bid_comments c where c.bid_id = ${b.id})`.mapWith(Number),
       })
       .from(b)
       .innerJoin(schema.clients, eq(b.clientId, schema.clients.id))
@@ -202,6 +207,9 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
     const s = p.toString();
     return `/bids${s ? `?${s}` : ""}`;
   };
+
+  const listHref = href(sp.stage ?? "OPEN");
+  const peekHref = (id: number) => `${listHref}${listHref.includes("?") ? "&" : "?"}peek=${id}`;
 
   // Board: open stages plus Won and Lost; closed bids only from the last BOARD_CLOSED_DAYS days unless a period is set
   const closedSince = Date.parse(`${today}T00:00:00Z`) - BOARD_CLOSED_DAYS * 86_400_000;
@@ -463,6 +471,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
                 <th>Probability</th>
                 <th className="text-right">Weighted</th>
                 <th>Closing</th>
+                <th className="w-12"><span className="sr-only">Comments</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -470,7 +479,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
                 const left = daysBetween(today, r.closingDate);
                 const openBid = isOpenStage(r.stage);
                 return (
-                  <tr key={r.id} className="hover:bg-slate-50">
+                  <tr key={r.id} className={String(r.id) === sp.peek ? "bg-brand-50" : "hover:bg-slate-50"}>
                     <td className="max-w-[18rem]">
                       <Link href={`/bids/${r.id}`} className="link block truncate font-medium" title={r.confidential ? "Confidential: only its creator, owner, bid team and Super Admins see it" : undefined}>
                         {r.confidential && <span aria-label="Confidential">🔒 </span>}
@@ -508,6 +517,9 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
                         </span>
                       )}
                     </td>
+                    <td>
+                      <CommentsButton href={peekHref(r.id)} n={r.comments} />
+                    </td>
                   </tr>
                 );
               })}
@@ -516,6 +528,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         )}
       </div>
       )}
+      {sp.peek && !board && <BidPanel me={me} id={Number(sp.peek)} closeHref={listHref} />}
     </>
   );
 }

@@ -270,6 +270,7 @@ export async function addComment(id: number, _: ActionState, fd: FormData): Prom
     }
     await notifyWatchers(id, me, { title: `${me.name} commented on: ${task.title}`, body: body.length > 300 ? `${body.slice(0, 300)}…` : body, skip: mentionedIds });
     revalidatePath(`/tasks/${id}`);
+    revalidatePath("/tasks"); // the list's side panel and comment counts
     return { ok: "Comment added." };
   } catch (e) {
     return toFormError(e);

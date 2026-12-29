@@ -1,6 +1,6 @@
 "use server";
 import { normalizeIndustry } from "@/lib/industries";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/components/action-form";
@@ -24,6 +24,7 @@ import {
 } from "@/lib/bids";
 import { FormError, int, req, str, toFormError } from "@/lib/form";
 import { notify } from "@/lib/notifications";
+import { appUrl, button, esc, sendMail } from "@/lib/mail";
 import { resolveBidProject } from "@/lib/projects";
 import { normalizeCountry } from "@/lib/countries";
 import { deleteFile } from "@/lib/storage";
@@ -501,4 +502,60 @@ export async function removeBidTeamMember(id: number, userId: number) {
   } catch {}
   revalidatePath(`/bids/${id}`);
   if (!ok) redirect(`/bids/${id}?msg=denied`);
+}
+
+/**
+ * Comments on a bid: anyone who can see it. Its owner, creator and bid team are notified. "@username" or
+ * "@Firstname" also notifies and emails that person, but only if they can see the bid (a confidential bid stays
+ * with its own people); anyone else mentioned is named in the reply instead.
+ */
+export async function addBidComment(id: number, _: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const me = await requireUser();
+    if (!(await canSeeBid(me, id))) throw new FormError("You can't comment on this bid.");
+    const [bid] = await db.select({ title: schema.bids.title, ownerId: schema.bids.ownerId, createdById: schema.bids.createdById }).from(schema.bids).where(eq(schema.bids.id, id));
+    const body = req(fd, "body", "Comment");
+    if (body.length > 5000) throw new FormError("Keep the comment under 5,000 characters.");
+    await db.insert(schema.bidComments).values({ bidId: id, userId: me.id, body });
+    const short = body.length > 300 ? `${body.slice(0, 300)}…` : body;
+    const href = `/bids/${id}?tab=comments`;
+
+    const handles = [...body.matchAll(/@([\p{L}0-9._-]+)/gu)].map((m) => m[1].toLowerCase());
+    const mentioned: { id: number; fullName: string; email: string }[] = [];
+    const unseen: string[] = [];
+    if (handles.length) {
+      const people = await db
+        .select({
+          id: schema.users.id,
+          username: schema.users.username,
+          fullName: schema.users.fullName,
+          email: schema.users.email,
+          role: schema.users.role,
+          buIds: sql<number[]>`coalesce((select array_agg(ub.business_unit_id) from user_business_units ub where ub.user_id = ${schema.users.id}), '{}')`,
+        })
+        .from(schema.users)
+        .where(eq(schema.users.status, "ACTIVE"));
+      for (const u of people.filter((u) => u.id !== me.id && handles.some((h) => u.username === h || u.fullName.toLowerCase().split(" ")[0] === h))) {
+        if (await canSeeBid({ id: u.id, name: u.fullName, email: u.email, role: u.role, buIds: u.buIds.map(Number) }, id)) mentioned.push(u);
+        else unseen.push(u.fullName);
+      }
+      await notify(mentioned.map((u) => u.id), { kind: "MENTION", title: `${me.name} mentioned you on the bid: ${bid.title}`, body: short, href, actorId: me.id });
+      for (const u of mentioned)
+        await sendMail(
+          u.email,
+          `${me.name} mentioned you on the bid: ${bid.title}`,
+          "You were mentioned",
+          `<p>Hello ${esc(u.fullName)},</p><p>${esc(me.name)} wrote on the bid <b>${esc(bid.title)}</b>:</p><blockquote style="border-left:3px solid #2E75B6;margin:0;padding:4px 12px;white-space:pre-wrap">${esc(body)}</blockquote>${button(appUrl(href), "Open bid")}`,
+        );
+    }
+    const team = await db.select({ id: schema.bidTeam.userId }).from(schema.bidTeam).where(eq(schema.bidTeam.bidId, id));
+    const told = new Set(mentioned.map((u) => u.id));
+    const others = [...new Set([bid.ownerId, bid.createdById, ...team.map((t) => t.id)])].filter((u): u is number => !!u && u !== me.id && !told.has(u));
+    await notify(others, { kind: "BID_COMMENT", title: `${me.name} commented on the bid: ${bid.title}`, body: short, href, actorId: me.id });
+    revalidatePath(`/bids/${id}`);
+    revalidatePath("/bids");
+    return { ok: unseen.length ? `Comment added. ${unseen.join(", ")} can't see this bid, so ${unseen.length === 1 ? "wasn't" : "weren't"} notified.` : "Comment added." };
+  } catch (e) {
+    return toFormError(e);
+  }
 }

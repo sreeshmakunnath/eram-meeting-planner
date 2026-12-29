@@ -7,6 +7,8 @@ import { DueDelta } from "@/components/due-delta";
 import { CATEGORY_LABEL, completionDelta, TASK_STATUS_LABEL, TASK_STATUS_TONE } from "@/lib/tasks";
 import { TaskFilterBar } from "./task-filters";
 import { NewTaskButton, TaskTabs } from "./task-nav";
+import { TaskPanel } from "./task-panel";
+import { CommentsButton } from "@/components/side-panel";
 
 const BUCKETS: [string, string][] = [
   ["today", "Today"],
@@ -18,14 +20,17 @@ const BUCKETS: [string, string][] = [
   ["any", "Everything"],
 ];
 
-export default async function TasksPage(props: { searchParams: Promise<TaskFilters & { msg?: string; n?: string }> }) {
+export default async function TasksPage(props: { searchParams: Promise<TaskFilters & { msg?: string; n?: string; peek?: string }> }) {
   const searchParams = await props.searchParams;
   const me = await requireUser();
   const bucket = searchParams.bucket ?? "open";
   const rows = await listTasks(me, searchParams);
-  const keep = Object.entries(searchParams).filter(([k, v]) => v && !["msg", "n", "bucket"].includes(k)) as [string, string][];
+  const keep = Object.entries(searchParams).filter(([k, v]) => v && !["msg", "n", "bucket", "peek"].includes(k)) as [string, string][];
   const qsFor = (b: string) => new URLSearchParams([...keep, ["bucket", b]]).toString();
-  const qs = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && !["msg", "n"].includes(k)) as [string, string][]).toString();
+  const qs = new URLSearchParams(Object.entries(searchParams).filter(([k, v]) => v && !["msg", "n", "peek"].includes(k)) as [string, string][]).toString();
+  // The side panel (?peek=<id>) opens over the list without losing its filters
+  const listHref = `/tasks${qs ? `?${qs}` : ""}`;
+  const peekHref = (id: number) => `/tasks?${new URLSearchParams([...new URLSearchParams(qs), ["peek", String(id)]])}`;
 
   return (
     <>
@@ -75,11 +80,12 @@ export default async function TasksPage(props: { searchParams: Promise<TaskFilte
                 <th>Priority</th>
                 <th>Status</th>
                 <th>Progress</th>
+                <th className="w-12"><span className="sr-only">Comments</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50">
+                <tr key={r.id} className={String(r.id) === searchParams.peek ? "bg-brand-50" : "hover:bg-slate-50"}>
                   <td className="min-w-[14rem]">
                     <Link href={`/tasks/${r.id}`} className="link">
                       {r.title}
@@ -123,12 +129,16 @@ export default async function TasksPage(props: { searchParams: Promise<TaskFilte
                     </div>
                     <div className="mt-0.5 text-xs text-slate-500">{r.percent}%</div>
                   </td>
+                  <td>
+                    <CommentsButton href={peekHref(r.id)} n={r.comments} />
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </div>
+      {searchParams.peek && <TaskPanel me={me} id={Number(searchParams.peek)} closeHref={listHref} />}
     </>
   );
 }

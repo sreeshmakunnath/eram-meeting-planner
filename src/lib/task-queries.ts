@@ -105,6 +105,7 @@ export async function listTasks(me: SessionUser, f: TaskFilters, limit = 500) {
       assignees: sql<string>`(select string_agg(u.full_name, ', ' order by u.full_name) from task_assignees ta join users u on u.id = ta.user_id where ta.task_id = ${t.id})`.mapWith(String),
       assigneeIds: sql<number[]>`coalesce((select array_agg(ta.user_id order by u.full_name) from task_assignees ta join users u on u.id = ta.user_id where ta.task_id = ${t.id}), '{}')`,
       groups: sql<string>`(select string_agg(g.name, ', ') from task_groups tg join groups g on g.id = tg.group_id where tg.task_id = ${t.id})`.mapWith(String),
+      comments: sql<number>`(select count(*) from task_comments tc where tc.task_id = ${t.id})`.mapWith(Number),
       overdue: sql<boolean>`${t.dueDate}::date < ${today}::date and ${t.status} in ('NOT_STARTED','STARTED','IN_PROGRESS','ON_HOLD')`,
     })
     .from(t)

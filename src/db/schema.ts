@@ -1086,6 +1086,23 @@ export const bidTeam = pgTable(
   (t) => [primaryKey({ columns: [t.bidId, t.userId] }), index("bid_team_user_idx").on(t.userId)],
 );
 
+/** Comments on a bid, like a task's: anyone who can see the bid can read and add them; "@name" notifies a colleague. */
+export const bidComments = pgTable(
+  "bid_comments",
+  {
+    id: serial("id").primaryKey(),
+    bidId: integer("bid_id")
+      .notNull()
+      .references(() => bids.id, { onDelete: "cascade" }),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    body: text("body").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("bid_comments_bid_idx").on(t.bidId)],
+);
+
 export const bidHandoverStatusEnum = pgEnum("bid_handover_status", ["PENDING", "ACCEPTED", "DECLINED", "CANCELLED"]);
 
 /**
