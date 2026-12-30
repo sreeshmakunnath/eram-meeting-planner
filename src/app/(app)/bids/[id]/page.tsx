@@ -18,6 +18,7 @@ import { contractBadge } from "@/lib/contracts";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
 import { activeBusinessUnits, activeUsers, bidClientOptions, clientOptions, projectOptions } from "@/lib/queries";
 import { CommercialForm, OverviewForm, StageForm } from "./bid-forms";
+import { followUpDue, FollowUpForm } from "../follow-up";
 
 /** A file size for people: 340 KB, 2.4 MB. */
 const fileSize = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`);
@@ -303,7 +304,7 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
               ) : (
                 <ul className="max-h-[32rem] divide-y divide-slate-100 overflow-y-auto text-sm">
                   {activity.map((a) => {
-                    const d = (a.details ?? {}) as { from?: string; to?: string; reason?: string; changed?: string[]; member?: string };
+                    const d = (a.details ?? {}) as { from?: string; to?: string; reason?: string; changed?: string[]; member?: string; date?: string | null; note?: string | null };
                     return (
                       <li key={a.id} className="flex items-start justify-between gap-4 px-4 py-2.5">
                         <span>
@@ -315,6 +316,11 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
                           )}
                           {d.member && <span className="text-slate-600">: {d.member}</span>}
                           {d.reason && <span className="block text-xs text-slate-500">Reason: {d.reason}</span>}
+                          {a.action === "BID_FOLLOW_UP" && (
+                            <span className="block text-xs text-slate-500">
+                              {d.date ? `Next follow-up ${fmtPlainDate(d.date)}${d.note ? `: ${d.note}` : ""}` : "Follow-up cleared"}
+                            </span>
+                          )}
                           {d.changed?.length ? <span className="block text-xs text-slate-500">Changed: {d.changed.map((k) => labelize(k.replace(/([A-Z])/g, "_$1"))).join(", ")}</span> : null}
                         </span>
                         <span className="shrink-0 text-xs text-slate-500">{fmtDateTime(a.at)}</span>
@@ -328,6 +334,19 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
         </div>
         <aside className="space-y-4 xl:col-span-3 xl:pt-12">
           <StageForm bid={bid} canEdit={canEdit} />
+          <section className="card p-4 text-sm">
+            <h3 className="mb-2 font-semibold text-navy">Next follow-up</h3>
+            {bid.nextFollowUpDate ? (
+              <p className="mb-3">
+                <b className="text-slate-800">{fmtPlainDate(bid.nextFollowUpDate)}</b>{" "}
+                <span className={`text-xs ${followUpDue(bid.nextFollowUpDate, today).tone}`}>· {followUpDue(bid.nextFollowUpDate, today).label}</span>
+                {bid.nextFollowUpNote && <span className="mt-1 block whitespace-pre-wrap text-slate-700">{bid.nextFollowUpNote}</span>}
+              </p>
+            ) : (
+              <p className="mb-3 text-slate-500">No follow-up set.</p>
+            )}
+            {canEdit && <FollowUpForm id={id} date={bid.nextFollowUpDate} note={bid.nextFollowUpNote} />}
+          </section>
           {(bid.stage === "WON" || contract) && (
             <section className="card p-4 text-sm">
               <h3 className="mb-2 font-semibold text-navy">Contract</h3>

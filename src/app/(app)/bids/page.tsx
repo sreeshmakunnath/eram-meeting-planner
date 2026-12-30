@@ -26,6 +26,7 @@ import {
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
 import { CommentsButton } from "@/components/side-panel";
 import { BidPanel } from "./bid-panel";
+import { FollowUpCell } from "./follow-up";
 
 type Search = {
   q?: string;
@@ -44,6 +45,8 @@ type Search = {
   conf?: string;
   /** "board": columns by stage instead of the table. */
   view?: string;
+  /** Next follow-up: "due" = today or overdue, "week" = within 7 days (overdue included), "none" = not set. */
+  fu?: string;
 };
 
 /** Stages on the board: every open stage, then Won and Lost (recent ones, see BOARD_CLOSED_DAYS). */
@@ -102,6 +105,10 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
   if (from) where.push(gte(dateCol, from));
   if (to) where.push(lte(dateCol, to));
   if ((from || to) && by === "submitted") where.push(isNotNull(b.submittedDate));
+  const today = todayRiyadh();
+  if (sp.fu === "due") where.push(lte(b.nextFollowUpDate, today));
+  else if (sp.fu === "week") where.push(lte(b.nextFollowUpDate, new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)));
+  else if (sp.fu === "none") where.push(isNull(b.nextFollowUpDate));
 
   // Filter choices come only from bids the person can see
   const visible = bidVisibleTo(me);
@@ -130,6 +137,8 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         issueDate: b.issueDate,
         submittedDate: b.submittedDate,
         closedAt: b.closedAt,
+        followUpDate: b.nextFollowUpDate,
+        followUpNote: b.nextFollowUpNote,
         comments: sql<number>`(select count(*) from bid_comments c where c.bid_id = ${b.id})`.mapWith(Number),
       })
       .from(b)
@@ -154,7 +163,6 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
     incomingCount(me),
   ]);
 
-  const today = todayRiyadh();
   // A stage, OPEN / CLOSED / ALL, or one of the dashboards' stage groups (e.g. PREPARING)
   const group = BID_STAGE_GROUPS.find((g) => g.key === sp.stage && g.stages.length > 1);
   // …or several stages at once: stage=ENQUIRY,PRE_BID (kept in the list's order)
@@ -200,6 +208,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
         to: to ?? undefined,
         by: from || to ? by : undefined,
         conf: sp.conf,
+        fu: sp.fu,
       }).filter(([, v]) => v) as [string, string][],
     );
     if (stage !== "OPEN") p.set("stage", stage);
@@ -216,7 +225,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
   const boardRows = board
     ? rows.filter((r) => BOARD_STAGES.includes(r.stage) && (isOpenStage(r.stage) || from || to || (r.closedAt && r.closedAt.getTime() >= closedSince)))
     : [];
-  const editable = board ? await editableBidIds(me, boardRows) : new Set<number>();
+  const editable = await editableBidIds(me, board ? boardRows : shown);
   const cards: BoardCard[] = boardRows.map((r) => {
     const left = daysBetween(today, r.closingDate);
     const openBid = isOpenStage(r.stage);
@@ -378,7 +387,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
       <FilterBar
         keep={{ stage: board ? undefined : sp.stage, mine: sp.mine === "1" ? "1" : undefined, view: board ? "board" : undefined }}
         clearHref={board ? "/bids?view=board" : stageFilter === "OPEN" ? "/bids" : `/bids?stage=${stageFilter}`}
-        active={countActive(sp, ["q", "bu", "owner", "client", "from", "to", "conf"])}
+        active={countActive(sp, ["q", "bu", "owner", "client", "from", "to", "conf", "fu"])}
       >
         <FilterField label="Search" size="lg">
           <input name="q" defaultValue={sp.q} placeholder="Title, project, client, quotation or tender no." className="input" />
@@ -425,6 +434,14 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
             </select>
           </FilterField>
         )}
+        <FilterField label="Follow-up" size="sm">
+          <select name="fu" defaultValue={sp.fu ?? ""} className="input">
+            <option value="">Any</option>
+            <option value="due">Due today or overdue</option>
+            <option value="week">Due within 7 days</option>
+            <option value="none">Not set</option>
+          </select>
+        </FilterField>
         <FilterField label="Period by" size="sm">
           <select name="by" defaultValue={by} className="input">
             {(Object.keys(PERIOD_BY) as PeriodBy[]).map((k) => (
@@ -471,6 +488,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
                 <th>Probability</th>
                 <th className="text-right">Weighted</th>
                 <th>Closing</th>
+                <th>Next follow-up</th>
                 <th className="w-12"><span className="sr-only">Comments</span></th>
               </tr>
             </thead>
@@ -516,6 +534,9 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
                           {left < 0 ? `${-left} day${left === -1 ? "" : "s"} past` : left === 0 ? "Today" : `in ${left} day${left === 1 ? "" : "s"}`}
                         </span>
                       )}
+                    </td>
+                    <td>
+                      <FollowUpCell id={r.id} title={r.title} date={r.followUpDate} note={r.followUpNote} today={today} canEdit={editable.has(r.id)} />
                     </td>
                     <td>
                       <CommentsButton href={peekHref(r.id)} n={r.comments} />

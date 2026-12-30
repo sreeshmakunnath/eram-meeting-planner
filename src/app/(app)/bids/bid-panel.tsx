@@ -4,11 +4,12 @@ import { CommentThread } from "@/components/comment-thread";
 import { SidePanel } from "@/components/side-panel";
 import { Badge } from "@/components/ui";
 import { db, schema } from "@/db";
-import { bidVisibleTo } from "@/lib/access";
+import { bidVisibleTo, canEditBid } from "@/lib/access";
 import { addBidComment } from "@/lib/actions/bids";
 import type { SessionUser } from "@/lib/auth";
 import { BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_TYPE_LABEL, isOpenStage, usd, weighted } from "@/lib/bids";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
+import { followUpDue, FollowUpForm } from "./follow-up";
 
 /** Bid comments, oldest first. */
 export const bidComments = (bidId: number) =>
@@ -36,6 +37,11 @@ export async function BidPanel({ me, id, closeHref }: { me: SessionUser; id: num
       quotationRef: schema.bids.quotationRef,
       clientTenderNo: schema.bids.clientTenderNo,
       notes: schema.bids.notes,
+      followUpDate: schema.bids.nextFollowUpDate,
+      followUpNote: schema.bids.nextFollowUpNote,
+      businessUnitId: schema.bids.businessUnitId,
+      ownerId: schema.bids.ownerId,
+      createdById: schema.bids.createdById,
       clientId: schema.bids.clientId,
       client: schema.clients.name,
       unit: schema.businessUnits.name,
@@ -47,7 +53,7 @@ export async function BidPanel({ me, id, closeHref }: { me: SessionUser; id: num
     .leftJoin(schema.users, eq(schema.users.id, schema.bids.ownerId))
     .where(and(eq(schema.bids.id, id), bidVisibleTo(me)));
   if (!bid) return null;
-  const [comments, team] = await Promise.all([
+  const [comments, team, canEdit] = await Promise.all([
     bidComments(id),
     db
       .select({ name: schema.users.fullName })
@@ -55,9 +61,12 @@ export async function BidPanel({ me, id, closeHref }: { me: SessionUser; id: num
       .innerJoin(schema.users, eq(schema.users.id, schema.bidTeam.userId))
       .where(eq(schema.bidTeam.bidId, id))
       .orderBy(asc(schema.users.fullName)),
+    canEditBid(me, bid),
   ]);
   const open = isOpenStage(bid.stage);
-  const left = Math.round((Date.parse(bid.closingDate) - Date.parse(todayRiyadh())) / 86400_000);
+  const today = todayRiyadh();
+  const left = Math.round((Date.parse(bid.closingDate) - Date.parse(today)) / 86400_000);
+  const due = bid.followUpDate ? followUpDue(bid.followUpDate, today) : null;
   const facts: [string, React.ReactNode][] = [
     ["Client", <Link key="c" href={`/clients/${bid.clientId}`} className="link">{bid.client}</Link>],
     ["Business unit", bid.unit],
@@ -91,6 +100,25 @@ export async function BidPanel({ me, id, closeHref }: { me: SessionUser; id: num
             </div>
           ))}
         </dl>
+        <section className="rounded-md border border-slate-200 p-3">
+          <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Next follow-up</h4>
+          {bid.followUpDate && due ? (
+            <p className="mb-2">
+              {fmtPlainDate(bid.followUpDate)} <span className={`text-xs ${due.tone}`}>· {due.label}</span>
+              {bid.followUpNote && <span className="block whitespace-pre-wrap text-slate-700">{bid.followUpNote}</span>}
+            </p>
+          ) : (
+            <p className="mb-2 text-slate-500">Not set.</p>
+          )}
+          {canEdit && (
+            <details open={!bid.followUpDate}>
+              <summary className="cursor-pointer text-xs font-medium text-brand">{bid.followUpDate ? "Change follow-up" : "Set follow-up"}</summary>
+              <div className="mt-2">
+                <FollowUpForm id={id} date={bid.followUpDate} note={bid.followUpNote} />
+              </div>
+            </details>
+          )}
+        </section>
         {bid.notes && <p className="whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-slate-700">{bid.notes}</p>}
       </div>
       <h3 className="border-y border-slate-200 bg-slate-50 px-5 py-2 text-sm font-semibold text-navy">Comments ({comments.length})</h3>

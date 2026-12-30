@@ -355,6 +355,30 @@ export async function changeBidStage(id: number, _: ActionState, fd: FormData): 
   }
 }
 
+/**
+ * The next follow-up: a date and what to do then. Whoever can edit the bid sets it (from the bids list, its side
+ * panel or the bid page); "clear" removes both. Each change is kept in the bid's activity.
+ */
+export async function setBidFollowUp(id: number, _: ActionState, fd: FormData): Promise<ActionState> {
+  try {
+    const me = await requireUser();
+    const before = await loadForEdit(me, id);
+    const clear = fd.get("clear") === "1";
+    const date = clear ? null : day(fd, "nextFollowUpDate");
+    const note = clear ? null : str(fd, "nextFollowUpNote");
+    if (!clear && !date) throw new FormError("Pick the follow-up date.");
+    if (note && note.length > 1000) throw new FormError("Keep the follow-up note under 1,000 characters.");
+    if (date === before.nextFollowUpDate && note === before.nextFollowUpNote) return { ok: "No changes." };
+    await db.update(schema.bids).set({ nextFollowUpDate: date, nextFollowUpNote: note }).where(eq(schema.bids.id, id));
+    await audit(me.id, "BID_FOLLOW_UP", "bid", id, { title: before.title, date, note, ...(before.nextFollowUpDate ? { previous: before.nextFollowUpDate } : {}) });
+    revalidatePath(`/bids/${id}`);
+    revalidatePath("/bids");
+    return { ok: clear ? "Follow-up cleared." : "Follow-up saved." };
+  } catch (e) {
+    return toFormError(e);
+  }
+}
+
 export async function deleteBid(id: number) {
   const me = await requireUser();
   let ok = false;

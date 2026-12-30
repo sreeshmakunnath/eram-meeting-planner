@@ -379,6 +379,13 @@
       "when": 1798538605185,
       "tag": "0053_bid_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798550167041,
+      "tag": "0054_bid_follow_up",
+      "breakpoints": true
     }
   ]
 }

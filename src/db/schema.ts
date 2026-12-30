@@ -1029,6 +1029,9 @@ export const bids = pgTable(
     closedReason: text("closed_reason"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     notes: text("notes"),
+    /** When someone should next chase the bid, and what to do then (set from the bids list or the bid page). */
+    nextFollowUpDate: date("next_follow_up_date", { mode: "string" }),
+    nextFollowUpNote: text("next_follow_up_note"),
     /** Confidential: seen only by its creator, its owner, its bid team and Super Admins (see bidVisibleTo). */
     confidential: boolean("confidential").default(false).notNull(),
     createdById: integer("created_by_id").references(() => users.id, { onDelete: "set null" }),
@@ -1045,6 +1048,7 @@ export const bids = pgTable(
     index("bids_project_idx").on(t.projectId),
     index("bids_owner_idx").on(t.ownerId),
     index("bids_stage_idx").on(t.stage, t.closingDate),
+    index("bids_follow_up_idx").on(t.nextFollowUpDate),
   ],
 );
 
