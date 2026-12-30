@@ -228,9 +228,8 @@ export function Donut({ items, total, centerLabel = "total" }: { items: { key: s
                 strokeDashoffset={-offset}
                 className="transition-opacity hover:opacity-80"
               >
-                <title>
-                  {i.label}: {i.n} ({Math.round((i.n / Math.max(1, total)) * 100)}%)
-                </title>
+                {/* One string: React 19 can't hydrate a <title> with several children */}
+                <title>{`${i.label}: ${i.n} (${Math.round((i.n / Math.max(1, total)) * 100)}%)`}</title>
               </circle>
             </a>
           );
