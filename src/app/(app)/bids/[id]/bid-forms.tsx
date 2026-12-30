@@ -2,6 +2,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CountrySelect } from "@/components/country-select";
 import { Field } from "@/components/ui";
 import { ClientUnitFields, type ClientOpt, type OwnerOpt, type ProjectOpt } from "../client-unit-fields";
+import type { PartnerOpt } from "../contact-partner-fields";
 import { QuotedItems, type QuotedItem } from "./quoted-items";
 import type { Bid } from "@/db/schema";
 import { changeBidStage, saveBidCommercial, saveBidOverview } from "@/lib/actions/bids";
@@ -48,7 +49,9 @@ export function OverviewForm({
   canEdit,
   control,
   clients,
-  endClients,
+  endClient,
+  partners,
+  canAddVendor,
   contacts,
   users,
   projects,
@@ -59,8 +62,11 @@ export function OverviewForm({
   /** Owner side: may change the client, owner and project (team members can't). */
   control: boolean;
   clients: ClientOpt[];
-  /** End client: any client the person can see. */
-  endClients: Opt[];
+  /** The earlier "End client" of an old bid, shown read-only (Partner replaced it). */
+  endClient: string | null;
+  partners: PartnerOpt[];
+  canAddVendor: boolean;
+  /** Contacts of the bid's client that the person can see. */
   contacts: Opt[];
   users: OwnerOpt[];
   projects: ProjectOpt[];
@@ -75,7 +81,10 @@ export function OverviewForm({
               <input name="title" className="input" defaultValue={bid.title} maxLength={200} required />
             </Field>
           </Wide>
-          <ClientUnitFields clients={clients} units={units} defaultClientId={bid.clientId} defaultUnitId={bid.businessUnitId} owners={users} defaultOwnerId={bid.ownerId} projects={projects} defaultProjectId={bid.projectId} disabled={!control} />
+          <ClientUnitFields clients={clients} units={units} defaultClientId={bid.clientId} defaultUnitId={bid.businessUnitId} owners={users} defaultOwnerId={bid.ownerId} projects={projects} defaultProjectId={bid.projectId}
+            disabled={!control}
+            links={{ contacts, defaultContactId: bid.contactId, partners, defaultPartnerId: bid.partnerVendorId, canAddVendor }}
+          />
           {control && (
             <Wide>
               <label className="flex items-start gap-2 text-xs text-slate-600">
@@ -99,12 +108,11 @@ export function OverviewForm({
               </label>
             </Wide>
           )}
-          <Field label="End client" hint="When bidding through a main contractor.">
-            <Select name="endClientId" value={bid.endClientId} options={endClients.map((c) => [c.id, c.name])} />
-          </Field>
-          <Field label="Client contact">
-            <Select name="contactId" value={bid.contactId} options={contacts.map((c) => [c.id, c.name])} />
-          </Field>
+          {endClient && (
+            <Field label="End client (earlier)" hint="Recorded before the Partner field replaced it.">
+              <div className="input bg-slate-50 text-slate-600">{endClient}</div>
+            </Field>
+          )}
           <Field label="Quotation ref.">
             <input name="quotationRef" className="input" defaultValue={bid.quotationRef ?? ""} maxLength={100} />
           </Field>

@@ -954,9 +954,9 @@ export const clientProjects = pgTable(
 );
 
 // ---------- Bids (tenders and enquiries) ----------
-export const bidStageEnum = pgEnum("bid_stage", ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "ON_HOLD", "WON", "LOST", "CANCELLED", "DECLINED"]);
+export const bidStageEnum = pgEnum("bid_stage", ["ENQUIRY", "AWAITING_RFP", "RFP_RECEIVED", "IN_PROCESS", "PRE_BID", "SUBMITTED", "RFP_SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "SIGNED_MOU", "ON_HOLD", "WON", "LOST", "CANCELLED", "DECLINED"]);
 export const probabilityBandEnum = pgEnum("probability_band", ["P0_20", "P21_50", "P51_80", "P81_90", "P100"]);
-export const bidTypeEnum = pgEnum("bid_type", ["BID", "RFQ", "RFP"]);
+export const bidTypeEnum = pgEnum("bid_type", ["LEAD", "RFI", "BID", "RFQ", "RFP"]);
 export const tenderCategoryEnum = pgEnum("tender_category", ["GOVERNMENT", "SEMI_GOVERNMENT", "PRIVATE"]);
 export const submissionModeEnum = pgEnum("submission_mode", ["PORTAL", "ENVELOPE", "EMAIL", "HAND"]);
 const usdAmount = (name: string) => numeric(name, { precision: 14, scale: 2, mode: "number" });
@@ -982,8 +982,10 @@ export const bids = pgTable(
       .references(() => clients.id),
     /** The client's larger project this bid belongs to (several bids can share one). */
     projectId: integer("project_id").references((): AnyPgColumn => clientProjects.id, { onDelete: "set null" }),
-    /** When ERAM bids through a main contractor: the end client. */
+    /** Earlier "End client" (a client record). No longer edited: Partner replaced it; kept for old bids. */
     endClientId: integer("end_client_id").references(() => clients.id),
+    /** Partner: an approved vendor of the bid's business unit working on the bid with ERAM. */
+    partnerVendorId: integer("partner_vendor_id").references((): AnyPgColumn => vendors.id, { onDelete: "set null" }),
     contactId: integer("contact_id").references(() => clientContacts.id, { onDelete: "set null" }),
     // Opportunity
     title: varchar("title", { length: 200 }).notNull(),
@@ -1049,6 +1051,7 @@ export const bids = pgTable(
     index("bids_owner_idx").on(t.ownerId),
     index("bids_stage_idx").on(t.stage, t.closingDate),
     index("bids_follow_up_idx").on(t.nextFollowUpDate),
+    index("bids_partner_idx").on(t.partnerVendorId),
   ],
 );
 
@@ -1489,15 +1492,15 @@ export const vendorAppComments = pgTable(
   (t) => [index("vendor_app_comments_app_idx").on(t.applicationId)],
 );
 
-/** Approved vendors: created from an application, which stays as the history. */
+/** Approved vendors: created from an application (which stays as the history), or added directly by an Admin (no application). */
 export const vendors = pgTable(
   "vendors",
   {
     id: serial("id").primaryKey(),
     /** V-<BU code>-00001 */
     code: varchar("code", { length: 20 }).notNull().unique(),
+    /** Null for a vendor an Admin added directly (e.g. moving existing vendors over); approvedBy is who added it. */
     applicationId: integer("application_id")
-      .notNull()
       .unique()
       .references(() => vendorApplications.id),
     businessUnitId: integer("business_unit_id")

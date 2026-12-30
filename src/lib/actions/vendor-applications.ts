@@ -251,7 +251,7 @@ export async function approveVendorApp(appId: number, _: ActionState, fd: FormDa
     const existing = await activeVendorInUnit(app);
     if (existing)
       throw new FormError(
-        `This company is already vendor ${existing.code} in this business unit (application ${existing.reference}). Reject this application as a duplicate, or deactivate that vendor first if it should be replaced.`,
+        `This company is already vendor ${existing.code} in this business unit (${existing.reference ? `application ${existing.reference}` : "added directly"}). Reject this application as a duplicate, or deactivate that vendor first if it should be replaced.`,
       );
 
     // Every required document must be reviewed as OK, unless the Admin records why not.

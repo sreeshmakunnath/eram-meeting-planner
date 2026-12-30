@@ -3,7 +3,7 @@ import { and, desc, eq, isNull } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { db, schema } from "@/db";
 import { ActionForm, SubmitButton } from "@/components/action-form";
-import { Badge, PageHeader, fmtDate, fmtDateTime } from "@/components/ui";
+import { Badge, Notice, PageHeader, fmtDate, fmtDateTime } from "@/components/ui";
 import { setVendorStatus } from "@/lib/actions/vendor-applications";
 import { requireUser } from "@/lib/auth";
 import { countryName } from "@/lib/countries";
@@ -14,29 +14,33 @@ import { canMailVendors, mailingScope } from "@/lib/vendor-mailing";
 
 export const dynamic = "force-dynamic";
 
-export default async function VendorPage(props: { params: Promise<{ id: string }> }) {
+export default async function VendorPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ msg?: string }> }) {
   const me = await requireUser();
   const id = Number((await props.params).id);
+  const { msg } = await props.searchParams;
   const [row] = Number.isInteger(id)
     ? await db
         .select({ vendor: schema.vendors, app: schema.vendorApplications, unit: schema.businessUnits.name, approver: schema.users.fullName })
         .from(schema.vendors)
-        .innerJoin(schema.vendorApplications, eq(schema.vendorApplications.id, schema.vendors.applicationId))
+        // No application when an Admin added the vendor directly
+        .leftJoin(schema.vendorApplications, eq(schema.vendorApplications.id, schema.vendors.applicationId))
         .innerJoin(schema.businessUnits, eq(schema.businessUnits.id, schema.vendors.businessUnitId))
         .leftJoin(schema.users, eq(schema.users.id, schema.vendors.approvedById))
         .where(eq(schema.vendors.id, id))
     : [];
   if (!row || !canSeeVendor(me, row.vendor)) notFound();
   const { vendor: v, app } = row;
-  const p = (app.payload ?? {}) as VendorAppPayload;
-  const seeApp = canSeeVendorApp(me, app);
+  const p = (app?.payload ?? {}) as VendorAppPayload;
+  const seeApp = !!app && canSeeVendorApp(me, app);
   const [cats, docs] = await Promise.all([
-    db
-      .select({ name: schema.vendorCategories.name })
-      .from(schema.vendorAppCategories)
-      .innerJoin(schema.vendorCategories, eq(schema.vendorCategories.id, schema.vendorAppCategories.categoryId))
-      .where(eq(schema.vendorAppCategories.applicationId, app.id)),
-    seeApp
+    app
+      ? db
+          .select({ name: schema.vendorCategories.name })
+          .from(schema.vendorAppCategories)
+          .innerJoin(schema.vendorCategories, eq(schema.vendorCategories.id, schema.vendorAppCategories.categoryId))
+          .where(eq(schema.vendorAppCategories.applicationId, app.id))
+      : Promise.resolve([]),
+    app && seeApp
       ? db
           .select()
           .from(schema.vendorAppDocuments)
@@ -59,7 +63,8 @@ export default async function VendorPage(props: { params: Promise<{ id: string }
       <dd className="min-w-0 break-words">{children || <span className="text-slate-400">—</span>}</dd>
     </>
   );
-  const c = p.contacts;
+  // A vendor added directly has only the one contact on its own record
+  const c: VendorAppPayload["contacts"] = app ? p.contacts : { primary: { name: v.contactName, email: v.contactEmail, phone: v.contactPhone }, finance: null, additional: null };
 
   return (
     <div>
@@ -68,7 +73,7 @@ export default async function VendorPage(props: { params: Promise<{ id: string }
         subtitle={`${v.code} · ${row.unit} · ${countryName(v.country)}`}
         actions={
           <>
-            {seeApp && (
+            {app && seeApp && (
               <Link href={`/vendor-applications/${app.id}`} className="btn-secondary">
                 Application {app.reference}
               </Link>
@@ -79,6 +84,7 @@ export default async function VendorPage(props: { params: Promise<{ id: string }
           </>
         }
       />
+      {msg === "added" && <Notice tone="ok">Vendor added. It can now be picked as a partner on this unit&apos;s bids.</Notice>}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="card p-5">
           <h2 className="mb-3 font-semibold text-navy">Company</h2>
@@ -86,20 +92,20 @@ export default async function VendorPage(props: { params: Promise<{ id: string }
             <Row k="Status">
               <Badge tone={v.status === "ACTIVE" ? "green" : "gray"}>{v.status === "ACTIVE" ? "Active" : "Inactive"}</Badge>
             </Row>
-            <Row k="Legal form">{legalFormLabel(app.legalForm)}</Row>
+            {app && <Row k="Legal form">{legalFormLabel(app.legalForm)}</Row>}
             <Row k="Registration no.">{v.registrationNumber}</Row>
-            <Row k="Registration expiry">{app.registrationExpiry && <span className={isExpired(app.registrationExpiry) ? "text-red-700" : ""}>{fmtDate(app.registrationExpiry)}</span>}</Row>
+            {app && <Row k="Registration expiry">{app.registrationExpiry && <span className={isExpired(app.registrationExpiry) ? "text-red-700" : ""}>{fmtDate(app.registrationExpiry)}</span>}</Row>}
             <Row k="Tax ID">{v.taxId}</Row>
-            <Row k="Categories">{cats.map((x) => x.name).join(", ")}</Row>
-            <Row k="Countries served">{(p.regionsServed ?? []).map(countryName).join(", ")}</Row>
-            <Row k="Website">
+            {app && <Row k="Categories">{cats.map((x) => x.name).join(", ")}</Row>}
+            {app && <Row k="Countries served">{(p.regionsServed ?? []).map(countryName).join(", ")}</Row>}
+            {app && <Row k="Website">
               {app.website && (
                 <a href={app.website} target="_blank" rel="noreferrer noopener" className="link">
                   {app.website}
                 </a>
               )}
-            </Row>
-            <Row k="Approved">
+            </Row>}
+            <Row k={app ? "Approved" : "Added directly"}>
               {fmtDateTime(v.approvedAt)} by {row.approver}
             </Row>
           </dl>
@@ -144,7 +150,9 @@ export default async function VendorPage(props: { params: Promise<{ id: string }
         </div>
         <div className="card p-5">
           <h2 className="mb-3 font-semibold text-navy">Documents</h2>
-          {seeApp ? (
+          {!app ? (
+            <p className="text-sm text-slate-500">Added directly by an Admin, without an application, so no documents are on file.</p>
+          ) : seeApp ? (
             <ul className="divide-y divide-slate-100 text-sm">
               {docs.map((d) => (
                 <li key={d.id} className="py-1.5">

@@ -29,7 +29,7 @@ export default async function PrintBid(props: { params: Promise<{ id: string }>;
   const internal = sp.internal === "1";
 
   const one = async <T,>(q: Promise<T[]>) => (await q)[0];
-  const [client, endClient, contact, unit, owner, items, documents] = await Promise.all([
+  const [client, endClient, contact, unit, owner, items, documents, partner] = await Promise.all([
     one(
       db
         .select({ name: schema.clients.name, code: schema.clients.clientCode, project: schema.clientProjects.name })
@@ -45,6 +45,7 @@ export default async function PrintBid(props: { params: Promise<{ id: string }>;
     bid.ownerId ? one(db.select({ name: schema.users.fullName, email: schema.users.email }).from(schema.users).where(eq(schema.users.id, bid.ownerId))) : undefined,
     db.select().from(schema.bidItems).where(eq(schema.bidItems.bidId, id)).orderBy(asc(schema.bidItems.position)),
     internal ? db.select({ name: schema.bidDocuments.name, url: schema.bidDocuments.url, fileName: schema.bidDocuments.fileName }).from(schema.bidDocuments).where(eq(schema.bidDocuments.bidId, id)) : Promise.resolve([]),
+    bid.partnerVendorId ? one(db.select({ name: schema.vendors.legalName }).from(schema.vendors).where(eq(schema.vendors.id, bid.partnerVendorId))) : undefined,
   ]);
 
   const months = (n: number | null) => (n ? `${n} month${n === 1 ? "" : "s"}` : null);
@@ -56,7 +57,8 @@ export default async function PrintBid(props: { params: Promise<{ id: string }>;
       "Tender",
       [
         ["Client", client?.name],
-        ["End client", endClient?.name],
+        ["Partner", partner?.name],
+        ["End client (earlier)", endClient?.name],
         ["Project", client?.project],
         ["Bid / package", bid.title],
         ["Client tender no.", bid.clientTenderNo],

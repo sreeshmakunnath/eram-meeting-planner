@@ -8,7 +8,7 @@ import { Badge, Empty, PageHeader, Tabs } from "@/components/ui";
 import { scopeToBu, selectableBus } from "@/lib/access";
 import { isSuperAdmin, requireAdmin } from "@/lib/auth";
 import { bidStats, dashboardBids, type Breakdown, type DashBid } from "@/lib/bid-stats";
-import { BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_TYPE_LABEL, TENDER_CATEGORY_LABEL, usd, usdShort, weighted, type BidType, type TenderCategory } from "@/lib/bids";
+import { OPEN_BID_STAGES, BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_TYPE_LABEL, TENDER_CATEGORY_LABEL, usd, usdShort, weighted, type BidType, type TenderCategory } from "@/lib/bids";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
 
 const pct = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)}%`);
@@ -345,7 +345,7 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
               total={t.bids}
               centerLabel="bids"
               items={[
-                { key: "open", label: "Still open", n: s.inPeriod.filter((r) => ["ENQUIRY", "PRE_BID", "SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION", "ON_HOLD"].includes(r.stage)).length, color: "#2a78d6", href: listHref({ stage: "OPEN" }) },
+                { key: "open", label: "Still open", n: s.inPeriod.filter((r) => OPEN_BID_STAGES.includes(r.stage)).length, color: "#2a78d6", href: listHref({ stage: "OPEN" }) },
                 { key: "won", label: "Won", n: t.won, color: "#0ca30c", href: listHref({ stage: "WON" }) },
                 { key: "lost", label: "Lost", n: t.lost, color: "#d03b3b", href: listHref({ stage: "LOST" }) },
                 {

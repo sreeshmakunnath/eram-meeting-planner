@@ -46,11 +46,13 @@ export async function BidPanel({ me, id, closeHref }: { me: SessionUser; id: num
       client: schema.clients.name,
       unit: schema.businessUnits.name,
       owner: schema.users.fullName,
+      partner: schema.vendors.legalName,
     })
     .from(schema.bids)
     .innerJoin(schema.clients, eq(schema.clients.id, schema.bids.clientId))
     .innerJoin(schema.businessUnits, eq(schema.businessUnits.id, schema.bids.businessUnitId))
     .leftJoin(schema.users, eq(schema.users.id, schema.bids.ownerId))
+    .leftJoin(schema.vendors, eq(schema.vendors.id, schema.bids.partnerVendorId))
     .where(and(eq(schema.bids.id, id), bidVisibleTo(me)));
   if (!bid) return null;
   const [comments, team, canEdit] = await Promise.all([
@@ -70,6 +72,7 @@ export async function BidPanel({ me, id, closeHref }: { me: SessionUser; id: num
   const facts: [string, React.ReactNode][] = [
     ["Client", <Link key="c" href={`/clients/${bid.clientId}`} className="link">{bid.client}</Link>],
     ["Business unit", bid.unit],
+    ["Partner", bid.partner ?? "—"],
     ["Owner", bid.owner ?? "—"],
     ["Bid team", team.length ? team.map((t) => t.name).join(", ") : "—"],
     ["Value", usd(bid.bidValue)],

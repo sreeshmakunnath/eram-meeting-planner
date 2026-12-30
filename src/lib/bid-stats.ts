@@ -3,7 +3,7 @@ import { and, eq, exists, gte, inArray, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { bidVisibleTo, reportBidsVisibleTo } from "@/lib/access";
 import type { SessionUser } from "@/lib/auth";
-import { BAND_MIDPOINT, BID_STAGE_GROUPS, isOpenStage, OPEN_BID_STAGES, PROBABILITY_BANDS, weighted, type BidStage, type ProbabilityBand } from "@/lib/bids";
+import { AWAITING_BID_STAGES, PREPARING_BID_STAGES, BAND_MIDPOINT, BID_STAGE_GROUPS, isOpenStage, OPEN_BID_STAGES, PROBABILITY_BANDS, weighted, type BidStage, type ProbabilityBand } from "@/lib/bids";
 
 /**
  * `withoutConfidential`: leave confidential bids out (the Super Admin dashboard's default). `buId`: one unit only
@@ -131,9 +131,9 @@ export function bidStats(all: DashBid[], period: { from: string; to: string }, t
   const awardUnset = open.filter((r) => !r.expectedAwardDate);
 
   // What needs a decision or a nudge
-  const notSubmitted = open.filter((r) => ["ENQUIRY", "PRE_BID"].includes(r.stage) && r.closingDate < today);
-  const closingSoon = open.filter((r) => ["ENQUIRY", "PRE_BID"].includes(r.stage) && r.closingDate >= today && days(today, r.closingDate) <= 7);
-  const awaitingAward = open.filter((r) => ["SUBMITTED", "UNDER_EVALUATION", "NEGOTIATION"].includes(r.stage) && r.expectedAwardDate && r.expectedAwardDate < today);
+  const notSubmitted = open.filter((r) => PREPARING_BID_STAGES.includes(r.stage) && r.closingDate < today);
+  const closingSoon = open.filter((r) => PREPARING_BID_STAGES.includes(r.stage) && r.closingDate >= today && days(today, r.closingDate) <= 7);
+  const awaitingAward = open.filter((r) => AWAITING_BID_STAGES.includes(r.stage) && r.expectedAwardDate && r.expectedAwardDate < today);
   const noValue = open.filter((r) => !r.value);
   const noBand = open.filter((r) => !r.band);
 

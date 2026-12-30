@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ContactPartnerFields, type PartnerOpt } from "./contact-partner-fields";
 
 export type ClientOpt = { id: number; name: string; code: string | null; buIds: number[] };
 type Unit = { id: number; name: string };
@@ -21,6 +22,7 @@ export function ClientUnitFields({
   projects,
   defaultProjectId,
   disabled,
+  links,
 }: {
   clients: ClientOpt[];
   /** Units the person may put a bid in. */
@@ -33,6 +35,8 @@ export function ClientUnitFields({
   projects: ProjectOpt[];
   defaultProjectId?: number | null;
   disabled?: boolean;
+  /** Client contact and partner pickers, which follow the chosen client and unit (editable even when `disabled`). */
+  links?: { contacts?: { id: number; name: string }[]; defaultContactId?: number | null; partners: PartnerOpt[]; defaultPartnerId?: number | null; canAddVendor?: boolean };
 }) {
   const [clientId, setClientId] = useState<number | null>(defaultClientId ?? null);
   const client = clients.find((c) => c.id === clientId);
@@ -122,6 +126,18 @@ export function ClientUnitFields({
         </select>
         <span className="mt-1 block text-xs text-slate-500">Members of the bid&apos;s business unit.</span>
       </label>
+      {links && (
+        <ContactPartnerFields
+          clientId={clientId}
+          unitId={unitId}
+          initialClientId={defaultClientId ?? null}
+          initialContacts={links.contacts}
+          defaultContactId={links.defaultContactId}
+          partners={links.partners}
+          defaultPartnerId={links.defaultPartnerId}
+          canAddVendor={links.canAddVendor}
+        />
+      )}
     </>
   );
 }

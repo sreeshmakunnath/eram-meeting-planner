@@ -1,12 +1,12 @@
 "use server";
 import { normalizeIndustry } from "@/lib/industries";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { ActionState } from "@/components/action-form";
 import { db, schema } from "@/db";
 import { audit } from "@/lib/audit";
-import { canControlBid, canEditBid, canManageUser, canSeeBid, canSeeClient, isActiveMemberOf } from "@/lib/access";
+import { canControlBid, canEditBid, canManageUser, canSeeBid, canSeeClient, contactVisibleTo, isActiveMemberOf } from "@/lib/access";
 import { isSuperAdmin, requireAdmin, requireUser, type SessionUser } from "@/lib/auth";
 import {
   BID_STAGE_LABEL,
@@ -22,7 +22,7 @@ import {
   type BidStage,
   type ProbabilityBand,
 } from "@/lib/bids";
-import { FormError, int, req, str, toFormError } from "@/lib/form";
+import { FormError, int, isEmail, req, str, toFormError } from "@/lib/form";
 import { notify } from "@/lib/notifications";
 import { appUrl, button, esc, sendMail } from "@/lib/mail";
 import { resolveBidProject } from "@/lib/projects";
@@ -83,6 +83,17 @@ async function checkContact(contactId: number | null, clientId: number) {
     .from(schema.clientContacts)
     .where(and(eq(schema.clientContacts.id, contactId), eq(schema.clientContacts.clientId, clientId)));
   return c ? contactId : null;
+}
+
+/**
+ * The partner must be a vendor of the bid's business unit, and active (an inactive one already on the bid may stay).
+ */
+async function checkPartner(vendorId: number | null, buId: number, current: number | null = null) {
+  if (!vendorId) return null;
+  const [v] = await db.select({ buId: schema.vendors.businessUnitId, status: schema.vendors.status }).from(schema.vendors).where(eq(schema.vendors.id, vendorId));
+  if (!v || v.buId !== buId) throw new FormError("The partner must be a vendor of the bid's business unit.");
+  if (v.status !== "ACTIVE" && vendorId !== current) throw new FormError("That vendor is inactive, so it can't be picked as a partner.");
+  return vendorId;
 }
 
 function checkDates(d: Partial<BidInsert>) {
@@ -148,6 +159,8 @@ export async function createBid(_: ActionState, fd: FormData): Promise<ActionSta
       confidential: fd.get("confidential") === "on",
       createdById: me.id,
     };
+    data.contactId = await checkContact(int(fd, "contactId"), clientId);
+    data.partnerVendorId = await checkPartner(int(fd, "partnerVendorId"), data.businessUnitId);
     data.ownerId = await checkOwner(data.ownerId ?? null, data.businessUnitId);
     // The lead is credited to its first owner and unit, and stays so if the bid is handed to another unit
     data.originatedById = data.ownerId;
@@ -179,7 +192,6 @@ export async function saveBidOverview(id: number, _: ActionState, fd: FormData):
       ownerId: control ? int(fd, "ownerId") : before.ownerId,
       title: req(fd, "title", "Title"),
       clientId,
-      endClientId: await checkClient(me, int(fd, "endClientId"), "End client"),
       contactId: await checkContact(int(fd, "contactId"), clientId),
       quotationRef: str(fd, "quotationRef"),
       clientTenderNo: str(fd, "clientTenderNo"),
@@ -213,6 +225,7 @@ export async function saveBidOverview(id: number, _: ActionState, fd: FormData):
         if (pending) throw new FormError("This bid has a handover waiting. Cancel it before making the bid confidential.");
       }
     }
+    data.partnerVendorId = await checkPartner(int(fd, "partnerVendorId"), data.businessUnitId!, before.partnerVendorId);
     // The owner must be in the bid's unit (the picker lists only its members)
     data.ownerId = await checkOwner(data.ownerId ?? null, data.businessUnitId!);
     checkDates(data);
@@ -353,6 +366,43 @@ export async function changeBidStage(id: number, _: ActionState, fd: FormData): 
   } catch (e) {
     return toFormError(e);
   }
+}
+
+/** The contacts of a client that this person may see, for the bid form's contact picker (it follows the chosen client). */
+export async function bidContactOptions(clientId: number): Promise<{ id: number; name: string }[]> {
+  const me = await requireUser();
+  if (!Number.isInteger(clientId) || !(await canSeeClient(me, clientId))) return [];
+  const cc = schema.clientContacts;
+  return db
+    .select({ id: cc.id, name: cc.name })
+    .from(cc)
+    .where(and(eq(cc.clientId, clientId), contactVisibleTo(me)))
+    .orderBy(asc(cc.name));
+}
+
+/**
+ * Adds a contact to a client from the bid form, like "Add contact" on the client page: anyone who can see the
+ * client. Private (only its creator and Super Admins) unless shared with everyone who can see the client.
+ */
+export async function addBidContact(
+  clientId: number,
+  input: { name?: unknown; designation?: unknown; email?: unknown; phone?: unknown; shared?: unknown },
+): Promise<{ contact: { id: number; name: string } } | { error: string }> {
+  const me = await requireUser();
+  if (!Number.isInteger(clientId) || !(await canSeeClient(me, clientId))) return { error: "You don't have access to this client." };
+  const s = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : null);
+  const name = s(input.name, 100);
+  if (!name) return { error: "Contact name is required." };
+  const email = s(input.email, 150);
+  if (email && !isEmail(email)) return { error: "Enter a valid email." };
+  const shared = input.shared === true;
+  const [c] = await db
+    .insert(schema.clientContacts)
+    .values({ clientId, name, designation: s(input.designation, 100), email, phone: s(input.phone, 30), ownerId: me.id, shared })
+    .returning({ id: schema.clientContacts.id, name: schema.clientContacts.name });
+  await audit(me.id, "CONTACT_ADDED", "client", clientId, { contactId: c.id, name: c.name, visibility: shared ? "everyone" : "private", from: "bid form" });
+  revalidatePath(`/clients/${clientId}`);
+  return { contact: c };
 }
 
 /**

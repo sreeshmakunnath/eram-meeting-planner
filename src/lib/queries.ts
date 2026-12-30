@@ -139,3 +139,13 @@ export const projectOptions = (clientIds: number[]) =>
         .where(inArray(schema.clientProjects.clientId, clientIds))
         .orderBy(asc(schema.clientProjects.name))
     : Promise.resolve([]);
+
+/** Vendors that can be a bid's partner: the active ones of these units, plus the bid's current partner (even if inactive). */
+export const partnerOptions = (buIds: number[], currentId?: number | null) => {
+  const v = schema.vendors;
+  return db
+    .select({ id: v.id, name: v.legalName, code: v.code, buId: v.businessUnitId, active: sql<boolean>`${v.status} = 'ACTIVE'` })
+    .from(v)
+    .where(or(and(inArray(v.businessUnitId, buIds.length ? buIds : [0]), eq(v.status, "ACTIVE")), currentId ? eq(v.id, currentId) : undefined))
+    .orderBy(asc(v.legalName));
+};

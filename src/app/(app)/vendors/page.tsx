@@ -3,7 +3,7 @@ import { and, asc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { countActive, FilterBar, FilterField } from "@/components/filters";
 import { Badge, Empty, PageHeader, fmtDate } from "@/components/ui";
-import { isSuperAdmin, requireUser } from "@/lib/auth";
+import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
 import { vendorScope } from "@/lib/vendor-app-access";
 import { MAILING_MAX_RECIPIENTS, canMailVendors } from "@/lib/vendor-mailing";
 import { EmailSelected, PICK_FORM, SelectAll } from "./pick";
@@ -59,17 +59,26 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
     <div>
       <PageHeader
         title="Vendors"
-        subtitle={`Suppliers approved through vendor applications.${sp.country ? ` Country: ${countryName(sp.country)}.` : ""}`}
+        subtitle={`Suppliers and partners: approved through vendor applications, or added directly by an Admin.${sp.country ? ` Country: ${countryName(sp.country)}.` : ""}`}
         actions={
-          canMail ? (
+          canMail || isAdmin(me) ? (
             <div className="flex items-center gap-3">
-              <Link href="/vendors/dashboard" className="btn-secondary">
-                Dashboard
-              </Link>
-              <Link href="/vendors/emails" className="btn-secondary">
-                Sent emails
-              </Link>
-              <EmailSelected max={MAILING_MAX_RECIPIENTS} />
+              {isAdmin(me) && (
+                <Link href={`/vendors/new${Number(sp.bu) > 0 ? `?bu=${Number(sp.bu)}` : ""}`} className="btn-primary">
+                  Add vendor
+                </Link>
+              )}
+              {canMail && (
+                <>
+                  <Link href="/vendors/dashboard" className="btn-secondary">
+                    Dashboard
+                  </Link>
+                  <Link href="/vendors/emails" className="btn-secondary">
+                    Sent emails
+                  </Link>
+                  <EmailSelected max={MAILING_MAX_RECIPIENTS} />
+                </>
+              )}
             </div>
           ) : undefined
         }
@@ -126,7 +135,7 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
                 <th>Country</th>
                 {units.length > 1 && <th>Business unit</th>}
                 <th>Contact</th>
-                <th>Approved</th>
+                <th>Added</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -152,7 +161,10 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
                     {x.contactName}
                     <div className="text-xs text-slate-500">{x.contactEmail}</div>
                   </td>
-                  <td className="whitespace-nowrap">{fmtDate(x.approvedAt)}</td>
+                  <td className="whitespace-nowrap">
+                    {fmtDate(x.approvedAt)}
+                    {!x.applicationId && <span className="block text-xs text-slate-500">Added directly</span>}
+                  </td>
                   <td>
                     <Badge tone={x.status === "ACTIVE" ? "green" : "gray"}>{x.status === "ACTIVE" ? "Active" : "Inactive"}</Badge>
                   </td>

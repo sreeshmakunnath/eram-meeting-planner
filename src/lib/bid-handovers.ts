@@ -1,6 +1,7 @@
 // Bid handovers between business units: server-only queries for the pages (the actions are in actions/bid-handovers.ts).
 import { and, asc, desc, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { OPEN_BID_STAGES } from "@/lib/bids";
 import { db, schema } from "@/db";
 import { bidVisibleTo, reportBidsVisibleTo } from "@/lib/access";
 import { isAdmin, isSuperAdmin, type SessionUser } from "@/lib/auth";
@@ -159,7 +160,7 @@ export async function creditReport(me: SessionUser) {
       won: sql<number>`count(*) filter (where ${accepted} and ${b.stage} = 'WON')::int`,
       lost: sql<number>`count(*) filter (where ${accepted} and ${b.stage} in ('LOST','CANCELLED','DECLINED'))::int`,
       wonValue: sql<number>`coalesce(sum(${b.bidValue}) filter (where ${accepted} and ${b.stage} = 'WON'), 0)::float`,
-      openValue: sql<number>`coalesce(sum(${b.bidValue}) filter (where ${accepted} and ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION','ON_HOLD')), 0)::float`,
+      openValue: sql<number>`coalesce(sum(${b.bidValue}) filter (where ${accepted} and ${inArray(b.stage, OPEN_BID_STAGES)}), 0)::float`,
     })
     .from(b)
     .innerJoin(schema.users, eq(schema.users.id, b.originatedById))

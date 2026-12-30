@@ -147,7 +147,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
       .leftJoin(owner, eq(b.ownerId, owner.id))
       .leftJoin(schema.clientProjects, eq(b.projectId, schema.clientProjects.id))
       .where(and(...where))
-      .orderBy(sql`case when ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION','ON_HOLD') then 0 else 1 end`, asc(b.closingDate)),
+      .orderBy(sql`case when ${inArray(b.stage, OPEN_BID_STAGES)} then 0 else 1 end`, asc(b.closingDate)),
     db.selectDistinct({ id: owner.id, fullName: owner.fullName }).from(b).innerJoin(owner, eq(b.ownerId, owner.id)).where(visible).orderBy(asc(owner.fullName)),
     db
       .selectDistinct({ id: schema.clients.id, name: schema.clients.name })

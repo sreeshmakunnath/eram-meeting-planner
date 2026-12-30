@@ -3,10 +3,10 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { Field, PageHeader } from "@/components/ui";
 import { allowedBuIds } from "@/lib/access";
 import { createBid } from "@/lib/actions/bids";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { BAND_LABEL, BID_TYPE_LABEL, BID_TYPES, PROBABILITY_BANDS, SECTORS } from "@/lib/bids";
 import { todayRiyadh } from "@/lib/meetings";
-import { activeBusinessUnits, activeUsers, bidClientOptions, projectOptions } from "@/lib/queries";
+import { activeBusinessUnits, activeUsers, bidClientOptions, partnerOptions, projectOptions } from "@/lib/queries";
 import { ClientUnitFields } from "../client-unit-fields";
 
 /** Only what's needed to start a bid; the rest is filled in on the bid's own page. */
@@ -17,6 +17,7 @@ export default async function NewBidPage(props: { searchParams: Promise<{ client
   const projects = await projectOptions(clients.map((c) => c.id));
   const allowed = allowedBuIds(me, allBus.map((b) => b.id));
   const bus = allBus.filter((b) => allowed.includes(b.id));
+  const partners = await partnerOptions(bus.map((b) => b.id));
 
   return (
     <>
@@ -29,7 +30,7 @@ export default async function NewBidPage(props: { searchParams: Promise<{ client
             <Field label="Title (project name) *">
               <input name="title" className="input" maxLength={200} required autoFocus />
             </Field>
-            <ClientUnitFields clients={clients} units={bus.map((b) => ({ id: b.id, name: b.name }))} owners={users.map((u) => ({ id: u.id, name: u.fullName, buIds: u.buIds.map(Number) }))} defaultOwnerId={me.id} projects={projects} defaultClientId={clients.some((c) => c.id === Number(sp.client)) ? Number(sp.client) : null} />
+            <ClientUnitFields clients={clients} units={bus.map((b) => ({ id: b.id, name: b.name }))} owners={users.map((u) => ({ id: u.id, name: u.fullName, buIds: u.buIds.map(Number) }))} defaultOwnerId={me.id} projects={projects} defaultClientId={clients.some((c) => c.id === Number(sp.client)) ? Number(sp.client) : null} links={{ partners, canAddVendor: isAdmin(me) }} />
             <Field label="Bid type *">
               <select name="bidType" className="input" defaultValue="BID" required>
                 {BID_TYPES.map((t) => (

@@ -9,14 +9,14 @@ import { allowedBuIds, bidVisibleTo, canControlBid, canEditBid, contactVisibleTo
 import { addBidComment, addBidDocument, deleteBid, removeBidDocument, addBidTeamMember, removeBidTeamMember } from "@/lib/actions/bids";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DocAddForm } from "@/components/doc-add-form";
-import { requireUser } from "@/lib/auth";
+import { isAdmin, requireUser } from "@/lib/auth";
 import { cancelHandover, requestHandover } from "@/lib/actions/bid-handovers";
 import { handoverLog } from "@/lib/bid-handovers";
 import { bidHistory, MIN_HISTORY } from "@/lib/bid-history";
 import { BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_TYPE_LABEL, isOpenStage, usd, weighted } from "@/lib/bids";
 import { contractBadge } from "@/lib/contracts";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
-import { activeBusinessUnits, activeUsers, bidClientOptions, clientOptions, projectOptions } from "@/lib/queries";
+import { activeBusinessUnits, activeUsers, bidClientOptions, partnerOptions, projectOptions } from "@/lib/queries";
 import { CommercialForm, OverviewForm, StageForm } from "./bid-forms";
 import { followUpDue, FollowUpForm } from "../follow-up";
 
@@ -37,7 +37,7 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
   if (!bid) notFound();
   const tab = TABS.includes(sp.tab as (typeof TABS)[number]) ? sp.tab! : "overview";
 
-  const [canEdit, control, team, [client], [unit], [owner], history, clients, endClients, contacts, users, allBus, activity, items, documents] = await Promise.all([
+  const [canEdit, control, team, [client], [unit], [owner], history, clients, [endClient], contacts, users, allBus, activity, items, documents] = await Promise.all([
     canEditBid(me, bid),
     canControlBid(me, bid),
     db
@@ -55,7 +55,8 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
     bid.ownerId ? db.select({ name: schema.users.fullName }).from(schema.users).where(eq(schema.users.id, bid.ownerId)) : Promise.resolve([]),
     bidHistory(me, bid),
     bidClientOptions(me, bid.clientId),
-    clientOptions(me, bid.endClientId),
+    // Earlier "End client" (replaced by Partner): shown read-only on old bids that have one
+    bid.endClientId ? db.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, bid.endClientId)) : Promise.resolve([]),
     db
       .select({ id: schema.clientContacts.id, name: schema.clientContacts.name })
       .from(schema.clientContacts)
@@ -113,6 +114,7 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
   // Units the bid can move to: the person's own, plus the one it is in
   const allowed = allowedBuIds(me, allBus.map((b) => b.id));
   const units = allBus.filter((b) => allowed.includes(b.id) || b.id === bid.businessUnitId).map((b) => ({ id: b.id, name: b.name }));
+  const partners = tab === "overview" ? await partnerOptions(units.map((u) => u.id), bid.partnerVendorId) : [];
 
   const today = todayRiyadh();
   const open = isOpenStage(bid.stage);
@@ -234,7 +236,9 @@ export default async function BidPage(props: { params: Promise<{ id: string }>; 
               canEdit={canEdit}
               control={control}
               clients={clients}
-              endClients={endClients}
+              endClient={endClient?.name ?? null}
+              partners={partners}
+              canAddVendor={isAdmin(me)}
               projects={projects}
               contacts={contacts}
               users={users.map((u) => ({ id: u.id, name: u.fullName, buIds: u.buIds.map(Number) }))}

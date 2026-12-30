@@ -1,11 +1,11 @@
-import { and, asc, eq, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import Link from "next/link";
 import { ActionForm, SubmitButton, type ActionState } from "@/components/action-form";
 import { Badge, Empty } from "@/components/ui";
 import { db, schema } from "@/db";
 import { bidVisibleTo } from "@/lib/access";
 import type { SessionUser } from "@/lib/auth";
-import { BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_STAGES, isOpenStage, usd, usdShort, type BidStage } from "@/lib/bids";
+import { BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_STAGES, isOpenStage, OPEN_BID_STAGES, usd, usdShort, type BidStage } from "@/lib/bids";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
 
 /**
@@ -32,7 +32,7 @@ export async function loadClientBids(me: SessionUser, clientId: number) {
     .innerJoin(main, eq(b.clientId, main.id))
     .innerJoin(schema.businessUnits, eq(b.businessUnitId, schema.businessUnits.id))
     .where(and(or(eq(b.clientId, clientId), eq(b.endClientId, clientId)), bidVisibleTo(me)))
-    .orderBy(sql`case when ${b.stage} in ('ENQUIRY','PRE_BID','SUBMITTED','UNDER_EVALUATION','NEGOTIATION','ON_HOLD') then 0 else 1 end`, asc(b.closingDate));
+    .orderBy(sql`case when ${inArray(b.stage, OPEN_BID_STAGES)} then 0 else 1 end`, asc(b.closingDate));
 }
 export type ClientBid = Awaited<ReturnType<typeof loadClientBids>>[number];
 

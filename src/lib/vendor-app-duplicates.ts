@@ -4,11 +4,12 @@
 // "Same company" = same country and the same registration number or tax ID (compared without spaces, dashes
 // or case). A shared bank account fingerprint with a *different* company is a fraud signal. Similar names
 // (same country) catch the cases where the numbers differ or are missing.
-import { and, eq, inArray, ne, or, sql, type SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db, schema } from "@/db";
 import { isSimilar } from "./similar";
 import type { VendorAppStatus } from "./vendor-app-labels";
+import { normId } from "./vendor-app-validate";
 
 const a = schema.vendorApplications;
 type AppRow = typeof schema.vendorApplications.$inferSelect;
@@ -112,15 +113,40 @@ export async function findDuplicates(app: AppRow): Promise<DuplicateMatch[]> {
 
 /** An active vendor in the same unit for the same company: approving again would create a second vendor record. */
 export async function activeVendorInUnit(app: AppRow) {
-  const cond = sameCompanyCond(app);
-  if (!cond) return null;
-  const [row] = await db
-    .select({ code: schema.vendors.code, reference: a.reference })
-    .from(schema.vendors)
-    .innerJoin(a, eq(a.id, schema.vendors.applicationId))
-    .where(and(eq(schema.vendors.businessUnitId, app.businessUnitId), eq(schema.vendors.status, "ACTIVE"), ne(a.id, app.id), cond))
-    .limit(1);
-  return row ?? null;
+  return sameCompanyVendor(app, app.id);
+}
+
+/** A vendor column compared like normId: upper case, letters and digits only. */
+const normCol = (col: AnyPgColumn) => sql`regexp_replace(upper(coalesce(${col}, '')), '[^0-9A-Z]', '', 'g')`;
+
+/**
+ * An active vendor of the unit that is the same company: same country and registration no. or tax ID, compared on
+ * the vendor records themselves, so vendors added directly (no application) count too. With a legal name (adding a
+ * vendor directly, often without numbers), the same distinctive name in the same country also counts.
+ */
+export async function sameCompanyVendor(
+  x: { businessUnitId: number; country: string; registrationNumber: string | null; taxId: string | null; legalName?: string },
+  exceptAppId?: number,
+) {
+  const v = schema.vendors;
+  const reg = normId(x.registrationNumber);
+  const tax = normId(x.taxId);
+  const ids = [reg ? sql`${normCol(v.registrationNumber)} = ${reg}` : undefined, tax ? sql`${normCol(v.taxId)} = ${tax}` : undefined].filter((c): c is SQL => !!c);
+  if (!ids.length && !x.legalName) return null;
+  const rows = await db
+    .select({ code: v.code, legalName: v.legalName, reference: a.reference, sameId: ids.length ? sql<boolean>`(${or(...ids)})` : sql<boolean>`false` })
+    .from(v)
+    .leftJoin(a, eq(a.id, v.applicationId))
+    .where(
+      and(
+        eq(v.businessUnitId, x.businessUnitId),
+        eq(v.status, "ACTIVE"),
+        eq(v.country, x.country),
+        exceptAppId ? or(isNull(v.applicationId), ne(v.applicationId, exceptAppId)) : undefined,
+      ),
+    );
+  const name = x.legalName ? coreName(x.legalName).replace(/\s/g, "") : null;
+  return rows.find((r) => r.sameId) ?? (name ? rows.find((r) => coreName(r.legalName).replace(/\s/g, "") === name) : undefined) ?? null;
 }
 
 /**
