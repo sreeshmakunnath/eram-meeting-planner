@@ -132,7 +132,7 @@ export const BID_STAGE_GROUPS = [
   {
     key: "PREPARING",
     label: "Preparing",
-    color: "#86b6ef",
+    color: "#5598e7", // #86b6ef read as gray beside the others (dataviz chroma check)
     stages: PREPARING_BID_STAGES,
   },
   {

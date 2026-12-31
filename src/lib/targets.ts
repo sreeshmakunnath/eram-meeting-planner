@@ -29,11 +29,11 @@ export function lastOpenMonth(year: number) {
   return year < now.year ? 12 : year > now.year ? 0 : now.month;
 }
 
-/** Years offered in the pickers: 2025 up to next year. */
+/** Years offered in the pickers, oldest first: 2025 up to 2030 (or next year, once that is later). */
 export function yearOptions() {
   const now = thisMonth().year;
   const out: number[] = [];
-  for (let y = now + 1; y >= Math.min(2025, now); y--) out.push(y);
+  for (let y = Math.min(2025, now); y <= Math.max(2030, now + 1); y++) out.push(y);
   return out;
 }
 

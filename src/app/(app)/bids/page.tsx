@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { PdfButton } from "@/components/pdf-export";
 import Link from "next/link";
 import { countActive, FilterBar, FilterField } from "@/components/filters";
@@ -6,7 +6,7 @@ import { Badge, Empty, Notice, PageHeader, ViewSwitch } from "@/components/ui";
 import { StageBoard, type BoardCard } from "@/components/stage-board";
 import { db, schema } from "@/db";
 import { bidVisibleTo, editableBidIds } from "@/lib/access";
-import { myBids } from "@/lib/bid-stats";
+import { bidListWhere, bidStageFilter, PERIOD_BY, type BidListSearch, type PeriodBy } from "@/lib/bid-list";
 import { incomingCount } from "@/lib/bid-handovers";
 import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
 import {
@@ -28,25 +28,12 @@ import { CommentsButton } from "@/components/side-panel";
 import { BidPanel } from "./bid-panel";
 import { FollowUpCell } from "./follow-up";
 
-type Search = {
-  q?: string;
-  bu?: string;
-  owner?: string;
-  stage?: string;
-  client?: string;
-  project?: string;
-  from?: string;
-  to?: string;
-  by?: string;
-  mine?: string; msg?: string;
+type Search = BidListSearch & {
+  msg?: string;
   /** A bid's details and comments in a side panel over the list. */
   peek?: string;
-  /** Super Admins: "only" = confidential bids only, "hide" = leave them out. */
-  conf?: string;
   /** "board": columns by stage instead of the table. */
   view?: string;
-  /** Next follow-up: "due" = today or overdue, "week" = within 7 days (overdue included), "none" = not set. */
-  fu?: string;
 };
 
 /** Stages on the board: every open stage, then Won and Lost (recent ones, see BOARD_CLOSED_DAYS). */
@@ -54,14 +41,6 @@ const BOARD_STAGES: BidStage[] = [...OPEN_BID_STAGES, "WON", "LOST"];
 /** Won and Lost bids stay on the board this many days after they closed, unless a period filter is set. */
 const BOARD_CLOSED_DAYS = 90;
 
-/** Which date the period filter applies to. */
-const PERIOD_BY = {
-  closing: "Closing date",
-  issue: "Issue date",
-  submitted: "Submission date",
-} as const;
-type PeriodBy = keyof typeof PERIOD_BY;
-const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86400_000);
 
@@ -70,45 +49,7 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
   const me = await requireUser();
   const b = schema.bids;
   const owner = schema.users;
-  const where: (SQL | undefined)[] = [bidVisibleTo(me)];
-  if (sp.q) {
-    const q = `%${sp.q}%`;
-    where.push(
-      or(
-        ilike(b.title, q),
-        ilike(schema.clientProjects.name, q),
-        ilike(schema.clients.name, q),
-        ilike(schema.clients.clientCode, q),
-        ilike(b.quotationRef, q),
-        ilike(b.clientTenderNo, q),
-      ),
-    );
-  }
-  // Ids from the address bar: anything that isn't a whole number is ignored ("none" = bids without an owner)
-  const idOf = (v?: string) => (v && /^\d+$/.test(v) ? Number(v) : null);
-  const buId = idOf(sp.bu);
-  if (buId) where.push(eq(b.businessUnitId, buId));
-  if (sp.mine === "1") where.push(myBids(me.id)); // owned or on the bid team
-  if (isSuperAdmin(me) && sp.conf === "only") where.push(eq(b.confidential, true));
-  if (isSuperAdmin(me) && sp.conf === "hide") where.push(eq(b.confidential, false));
-  if (sp.owner === "none") where.push(isNull(b.ownerId));
-  else if (idOf(sp.owner)) where.push(eq(b.ownerId, idOf(sp.owner)!));
-  const clientId = idOf(sp.client);
-  if (clientId) where.push(or(eq(b.clientId, clientId), eq(b.endClientId, clientId)));
-  const projectId = idOf(sp.project);
-  if (projectId) where.push(eq(b.projectId, projectId));
-  // Period: from / to on the chosen date (closing by default)
-  const by: PeriodBy = sp.by && sp.by in PERIOD_BY ? (sp.by as PeriodBy) : "closing";
-  const dateCol = by === "issue" ? b.issueDate : by === "submitted" ? b.submittedDate : b.closingDate;
-  const from = isDay(sp.from) ? sp.from! : null;
-  const to = isDay(sp.to) ? sp.to! : null;
-  if (from) where.push(gte(dateCol, from));
-  if (to) where.push(lte(dateCol, to));
-  if ((from || to) && by === "submitted") where.push(isNotNull(b.submittedDate));
-  const today = todayRiyadh();
-  if (sp.fu === "due") where.push(lte(b.nextFollowUpDate, today));
-  else if (sp.fu === "week") where.push(lte(b.nextFollowUpDate, new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10)));
-  else if (sp.fu === "none") where.push(isNull(b.nextFollowUpDate));
+  const { where, today, by, from, to, clientId, projectId } = bidListWhere(me, sp);
 
   // Filter choices come only from bids the person can see
   const visible = bidVisibleTo(me);
@@ -163,23 +104,8 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
     incomingCount(me),
   ]);
 
-  // A stage, OPEN / CLOSED / ALL, or one of the dashboards' stage groups (e.g. PREPARING)
-  const group = BID_STAGE_GROUPS.find((g) => g.key === sp.stage && g.stages.length > 1);
-  // …or several stages at once: stage=ENQUIRY,PRE_BID (kept in the list's order)
-  const picked = BID_STAGES.filter((st) => (sp.stage ?? "").split(",").includes(st));
-  const stageFilter =
-    sp.stage === "OPEN" || sp.stage === "CLOSED" || sp.stage === "ALL" || group ? sp.stage! : picked.length ? picked.join(",") : "OPEN";
-  const shown = rows.filter((r) =>
-    stageFilter === "ALL"
-      ? true
-      : stageFilter === "OPEN"
-        ? isOpenStage(r.stage)
-        : stageFilter === "CLOSED"
-          ? !isOpenStage(r.stage)
-          : group
-            ? group.stages.includes(r.stage)
-            : picked.includes(r.stage),
-  );
+  const { stageFilter, group, picked, matches } = bidStageFilter(sp.stage);
+  const shown = rows.filter((r) => matches(r.stage));
   /** A stage chip adds or removes that stage; the group chips replace the choice. */
   const toggled = (st: BidStage) => {
     const next = picked.includes(st) ? picked.filter((x) => x !== st) : BID_STAGES.filter((x) => x === st || picked.includes(x));
@@ -280,6 +206,10 @@ export default async function BidsPage(props: { searchParams: Promise<Search> })
             <Link href="/bids/handovers" className="btn-secondary">
               Handovers{handoversWaiting ? ` (${handoversWaiting})` : ""}
             </Link>
+            {/* Same filters as the list (the board's stage columns aside); every field of the bid */}
+            <a href={`/api/bids/export${href(board ? "OPEN" : stageFilter).replace(/^\/bids/, "")}`} className="btn-secondary">
+              Export Excel
+            </a>
             <PdfButton title="Bid report" />
             <Link href="/bids/new" className="btn-primary">
               New bid

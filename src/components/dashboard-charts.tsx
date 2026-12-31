@@ -203,7 +203,21 @@ export function BuTable({ rows }: { rows: { id: number | null; name: string; use
  * Part-to-whole donut for a handful of states (≤ 4 slices), total in the middle, legend beside it with every
  * count and percentage, so nothing relies on colour or hover. Slices are separated by a 2px surface gap.
  */
-export function Donut({ items, total, centerLabel = "total" }: { items: { key: string; label: string; n: number; color: string; href: string }[]; total: number; centerLabel?: string }) {
+export function Donut({
+  items,
+  total,
+  centerLabel = "total",
+  format = String,
+  large = false,
+}: {
+  items: { key: string; label: string; n: number; color: string; href: string; note?: string }[];
+  total: number;
+  centerLabel?: string;
+  /** How amounts show (e.g. usdShort for money); counts by default. */
+  format?: (n: number) => string;
+  /** A bigger ring, for a card the donut has to itself. */
+  large?: boolean;
+}) {
   const R = 40; // radius of the ring's centre line, in a 100×100 viewBox
   const C = 2 * Math.PI * R;
   const shown = items.filter((i) => i.n > 0);
@@ -211,7 +225,7 @@ export function Donut({ items, total, centerLabel = "total" }: { items: { key: s
   let offset = 0;
   return (
     <div className="flex items-center gap-4">
-      <svg viewBox="0 0 100 100" className="h-32 w-32 shrink-0 -rotate-90" role="img" aria-label={items.map((i) => `${i.label} ${i.n}`).join(", ")}>
+      <svg viewBox="0 0 100 100" className={`${large ? "h-40 w-40" : "h-32 w-32"} shrink-0 -rotate-90`} role="img" aria-label={items.map((i) => `${i.label} ${i.n}`).join(", ")}>
         <circle cx="50" cy="50" r={R} fill="none" stroke="#f1f5f9" strokeWidth="14" />
         {shown.map((i) => {
           const len = (i.n / Math.max(1, total)) * C;
@@ -229,7 +243,7 @@ export function Donut({ items, total, centerLabel = "total" }: { items: { key: s
                 className="transition-opacity hover:opacity-80"
               >
                 {/* One string: React 19 can't hydrate a <title> with several children */}
-                <title>{`${i.label}: ${i.n} (${Math.round((i.n / Math.max(1, total)) * 100)}%)`}</title>
+                <title>{`${i.label}: ${format(i.n)} (${Math.round((i.n / Math.max(1, total)) * 100)}%)${i.note ? ` · ${i.note}` : ""}`}</title>
               </circle>
             </a>
           );
@@ -237,8 +251,8 @@ export function Donut({ items, total, centerLabel = "total" }: { items: { key: s
           return el;
         })}
         <g className="rotate-90" style={{ transformOrigin: "50px 50px" }}>
-          <text x="50" y="50" textAnchor="middle" className="fill-navy text-[20px] font-bold">
-            {total}
+          <text x="50" y="50" textAnchor="middle" className={`fill-navy font-bold ${format(total).length > 4 ? "text-[15px]" : "text-[20px]"}`}>
+            {format(total)}
           </text>
           <text x="50" y="63" textAnchor="middle" className="fill-slate-500 text-[9px]">
             {centerLabel}
@@ -250,8 +264,11 @@ export function Donut({ items, total, centerLabel = "total" }: { items: { key: s
           <li key={i.key}>
             <Link href={i.href} className="flex items-center gap-2 py-1.5 hover:bg-slate-50">
               <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: i.color }} aria-hidden />
-              <span className="flex-1 truncate text-slate-700">{i.label}</span>
-              <span className="w-8 text-right font-semibold tabular-nums text-navy">{i.n}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block leading-tight text-slate-700">{i.label}</span>
+                {i.note && <span className="block truncate text-xs text-slate-400">{i.note}</span>}
+              </span>
+              <span className={`${format === String ? "w-8" : "w-14"} text-right font-semibold tabular-nums text-navy`}>{format(i.n)}</span>
               <span className="w-9 text-right text-xs tabular-nums text-slate-400">{total ? Math.round((i.n / total) * 100) : 0}%</span>
             </Link>
           </li>

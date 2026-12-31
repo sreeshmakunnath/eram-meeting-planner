@@ -28,7 +28,8 @@ export type NotificationKind =
   | "VENDOR_APP_ASSIGNED"
   | "VENDOR_APP_RESUBMITTED"
   | "DOC_APPROVAL_PENDING"
-  | "DOC_APPROVAL_DECIDED";
+  | "DOC_APPROVAL_DECIDED"
+  | "USER_CREATED";
 
 /**
  * Saves an in-app notification for each user (the person who caused it is left out).

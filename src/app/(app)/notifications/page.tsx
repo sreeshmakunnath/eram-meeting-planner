@@ -28,6 +28,7 @@ const KIND: Record<string, { label: string; dot: string }> = {
   BID_HANDOVER: { label: "Bid handover", dot: "bg-amber-500" },
   DOC_APPROVAL_PENDING: { label: "Document to approve", dot: "bg-amber-500" },
   DOC_APPROVAL_DECIDED: { label: "Document approval", dot: "bg-navy" },
+  USER_CREATED: { label: "New user", dot: "bg-slate-500" },
 };
 
 export default async function NotificationsPage() {

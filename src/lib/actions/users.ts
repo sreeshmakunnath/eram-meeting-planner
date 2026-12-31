@@ -114,7 +114,7 @@ async function setReports(actor: SessionUser, userId: number, reportIds: number[
   ).map((r) => r.id);
   const added = want.filter((r) => !current.includes(r));
   const removed = current.filter((r) => !want.includes(r));
-  if (!added.length && !removed.length) return async () => [] as number[];
+  if (!added.length && !removed.length) return async (_id?: number) => [] as number[];
   if (added.some((r) => managerIds.includes(r))) throw new FormError("Someone can't be both this user's manager and their direct report.");
   const above = new Set(managerIds);
   for (const m of managerIds) for (const a of await aboveIds(m)) above.add(a);
@@ -138,12 +138,13 @@ async function setReports(actor: SessionUser, userId: number, reportIds: number[
       if (added.some((r) => !ok.includes(r))) throw new FormError("Direct reports must share one of this user's business units. A Super Admin can set others.");
     }
   }
-  return async () => {
-    if (removed.length) await db.delete(um).where(and(eq(um.managerId, userId), inArray(um.userId, removed)));
-    if (added.length) await db.insert(um).values(added.map((r) => ({ userId: r, managerId: userId }))).onConflictDoNothing();
+  // For a new user the id is only known once saved: pass it here (checks above ran with userId 0).
+  return async (id = userId) => {
+    if (removed.length) await db.delete(um).where(and(eq(um.managerId, id), inArray(um.userId, removed)));
+    if (added.length) await db.insert(um).values(added.map((r) => ({ userId: r, managerId: id }))).onConflictDoNothing();
     // On each report's own record too, since their managers changed.
-    for (const r of added) await audit(actor.id, "USER_UPDATED", "user", r, { changed: ["managers"], managerAdded: userId, from: "manager's page" });
-    for (const r of removed) await audit(actor.id, "USER_UPDATED", "user", r, { changed: ["managers"], managerRemoved: userId, from: "manager's page" });
+    for (const r of added) await audit(actor.id, "USER_UPDATED", "user", r, { changed: ["managers"], managerAdded: id, from: "manager's page" });
+    for (const r of removed) await audit(actor.id, "USER_UPDATED", "user", r, { changed: ["managers"], managerRemoved: id, from: "manager's page" });
     return [...added, ...removed];
   };
 }
@@ -192,6 +193,29 @@ async function syncMemberships(userId: number, email: string, fullName: string, 
   return { added: toAdd, removed: toRemove };
 }
 
+/** Tells every active Super Admin (other than whoever did it) that a new account was made. */
+async function notifyUserCreated(user: { id: number; fullName: string; username: string; role: string }, buIds: number[], by: SessionUser) {
+  const supers = await db
+    .select({ id: schema.users.id })
+    .from(schema.users)
+    .where(and(eq(schema.users.role, "SUPER_ADMIN"), eq(schema.users.status, "ACTIVE")));
+  if (!supers.length) return;
+  const units = buIds.length
+    ? (await db.select({ name: schema.businessUnits.name }).from(schema.businessUnits).where(inArray(schema.businessUnits.id, buIds))).map((u) => u.name)
+    : [];
+  const role = user.role === "SUPER_ADMIN" ? "Super Admin" : user.role === "ADMIN" ? "Admin" : "User";
+  await notify(
+    supers.map((s) => s.id),
+    {
+      kind: "USER_CREATED",
+      title: `New user: ${user.fullName}`,
+      body: `${by.name} created ${user.fullName} (${user.username}) as ${role}${units.length ? ` in ${units.join(", ")}` : ""}.`,
+      href: `/admin/users/${user.id}`,
+      actorId: by.id,
+    },
+  );
+}
+
 export async function createUser(_: ActionState, fd: FormData): Promise<ActionState> {
   let id: number;
   let passwordSet = false;
@@ -200,6 +224,7 @@ export async function createUser(_: ActionState, fd: FormData): Promise<ActionSt
     const data = readUser(fd, admin);
     const buIds = await readBusinessUnits(fd, admin, data.businessUnitId, null);
     const saveManagers = await setManagers(admin, null, ints(fd, "managerIds"), buIds);
+    const saveReports = await setReports(admin, 0, ints(fd, "reportIds"), ints(fd, "managerIds"), buIds);
     const password = readPassword(fd);
     passwordSet = !!password;
     const [user] = await db
@@ -209,10 +234,12 @@ export async function createUser(_: ActionState, fd: FormData): Promise<ActionSt
     id = user.id;
     await setBusinessUnits(user.id, buIds);
     await saveManagers(user.id);
+    await saveReports(user.id);
     await syncMemberships(user.id, user.email, user.fullName, ints(fd, "groupIds"), admin.id);
     if (password) await sendAccountReadyEmail(user);
     else await sendWelcomeEmail(user);
     await audit(admin.id, "USER_CREATED", "user", user.id, { username: user.username, role: user.role, businessUnits: buIds, passwordSetByAdmin: !!password });
+    await notifyUserCreated(user, buIds, admin);
   } catch (e) {
     return toFormError(e);
   }

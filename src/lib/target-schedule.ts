@@ -40,9 +40,15 @@ export async function targetScheduleRows(me: SessionUser, batch?: string, scope?
       bdStage: schema.clients.bdStage,
       accountOwnerId: schema.clients.accountOwnerId,
       accountOwner: schema.users.fullName,
+      clientCode: schema.clients.clientCode,
+      type: schema.clients.type,
+      industry: schema.clients.industry,
+      territory: schema.clients.territory,
+      unit: schema.businessUnits.name,
     })
     .from(schema.clients)
     .leftJoin(schema.users, eq(schema.clients.accountOwnerId, schema.users.id))
+    .leftJoin(schema.businessUnits, eq(schema.clients.businessUnitId, schema.businessUnits.id))
     .where(
       and(
         ne(schema.clients.status, "INACTIVE"),

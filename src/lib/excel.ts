@@ -13,7 +13,8 @@ const logoPng = () => (logo ??= readFile(path.join(process.cwd(), "public", "era
 export async function buildWorkbook(opts: {
   sheet: string;
   title: string;
-  columns: { header: string; width: number }[];
+  /** numFmt: how numbers in the column show, e.g. "#,##0" or "0.0%". */
+  columns: { header: string; width: number; numFmt?: string }[];
   rows: (string | number | Date | null | undefined)[][];
   subtitle?: string;
 }) {
@@ -58,9 +59,10 @@ export async function buildWorkbook(opts: {
   for (const r of opts.rows) {
     const row = ws.addRow(r.map((v) => (v === undefined ? null : v)));
     row.alignment = { vertical: "top", wrapText: true };
-    row.eachCell((cell) => {
+    row.eachCell((cell, col) => {
       cell.border = { bottom: { style: "hair", color: { argb: "FFD1D5DB" } } };
       if (cell.value instanceof Date) cell.numFmt = "dd-mmm-yyyy";
+      else if (typeof cell.value === "number" && opts.columns[col - 1]?.numFmt) cell.numFmt = opts.columns[col - 1].numFmt!;
     });
   }
   ws.autoFilter = { from: { row: headerRow, column: 1 }, to: { row: headerRow, column: n } };

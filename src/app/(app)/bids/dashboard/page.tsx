@@ -8,14 +8,13 @@ import { Badge, Empty, PageHeader, Tabs } from "@/components/ui";
 import { scopeToBu, selectableBus } from "@/lib/access";
 import { isSuperAdmin, requireAdmin } from "@/lib/auth";
 import { bidStats, dashboardBids, type Breakdown, type DashBid } from "@/lib/bid-stats";
-import { OPEN_BID_STAGES, BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_TYPE_LABEL, TENDER_CATEGORY_LABEL, usd, usdShort, weighted, type BidType, type TenderCategory } from "@/lib/bids";
+import { BID_STAGE_GROUPS, OPEN_BID_STAGES, BAND_LABEL, BID_STAGE_LABEL, BID_STAGE_TONE, BID_TYPE_LABEL, TENDER_CATEGORY_LABEL, usd, usdShort, weighted, type BidType, type TenderCategory } from "@/lib/bids";
 import { fmtPlainDate, todayRiyadh } from "@/lib/meetings";
 
 const pct = (n: number | null) => (n === null ? "—" : `${Math.round(n * 100)}%`);
 const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const TABS = ["pipeline", "results", "people"] as const;
 // Stage colours for the open pipeline: one blue hue, lighter → darker as bids progress (ordinal)
-const STAGE_RAMP = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281"];
 
 function Card({ title, note, children, className = "" }: { title: string; note?: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
@@ -155,6 +154,16 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
   };
   const periodLabel = `${fmtPlainDate(from)} – ${fmtPlainDate(to)}`;
   const maxStage = Math.max(1, ...s.byStage.map((x) => x.value));
+  // The open pipeline split into its stage groups (Preparing, Awaiting award, On hold) for the donut
+  const pipeGroups = BID_STAGE_GROUPS.filter((g) => g.stages.some((st) => OPEN_BID_STAGES.includes(st))).map((g) => {
+    const rows = s.byStage.filter((x) => g.stages.includes(x.stage));
+    return { ...g, rows, count: rows.reduce((n, x) => n + x.count, 0), value: rows.reduce((n, x) => n + x.value, 0) };
+  });
+  const openCount = pipeGroups.reduce((n, g) => n + g.count, 0);
+  const openValue = pipeGroups.reduce((n, g) => n + g.value, 0);
+  const openWeighted = s.byStage.reduce((n, x) => n + x.weighted, 0);
+  // Without any values entered the donut would be empty: count bids instead
+  const byValue = openValue > 0;
   const attentionCount = s.attention.notSubmitted.length + s.attention.awaitingAward.length + s.attention.closingSoon.length;
 
   return (
@@ -239,24 +248,62 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
 
       {tab === "pipeline" && (
         <div className="grid gap-4 xl:grid-cols-12">
-          <Card title="Open pipeline by stage" note="Bar = value; count and weighted value beside it" className="xl:col-span-4">
-            <ul className="space-y-3 text-sm">
-              {s.byStage.map((x, i) => (
-                <li key={x.stage}>
-                  <Link href={listHref({ stage: x.stage })} className="group block">
-                    <div className="mb-1 flex items-baseline justify-between">
-                      <span className="text-slate-700 group-hover:underline">{BID_STAGE_LABEL[x.stage]}</span>
-                      <span className="text-xs text-slate-500">
-                        <b className="tabular-nums text-navy">{usdShort(x.value)}</b> · {x.count} bid{x.count === 1 ? "" : "s"} · weighted {usdShort(x.weighted)}
-                      </span>
-                    </div>
-                    <div className="h-3 rounded-r-[4px] bg-slate-100">
-                      <div className="h-full rounded-r-[4px]" style={{ width: `${(x.value / maxStage) * 100}%`, minWidth: x.value ? 3 : 0, background: x.stage === "ON_HOLD" ? "#e0a32e" : STAGE_RAMP[i] }} />
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+          <Card title="Open pipeline by stage" note="Open value in USD by stage group" className="xl:col-span-4">
+            <Donut
+              items={pipeGroups.map((g) => ({
+                key: g.key,
+                label: g.label,
+                n: byValue ? g.value : g.count,
+                color: g.color,
+                href: listHref({ stage: g.key }),
+                note: `${g.count} bid${g.count === 1 ? "" : "s"}`,
+              }))}
+              total={byValue ? openValue : openCount}
+              format={byValue ? usdShort : String}
+              centerLabel={byValue ? "open USD" : "open bids"}
+              large
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              {openCount} open bid{openCount === 1 ? "" : "s"} · weighted {usdShort(openWeighted)}
+              {!byValue && openCount > 0 && " · no values entered yet, so the chart counts bids"}
+            </p>
+            <details className="group mt-3 border-t border-slate-100 pt-2">
+              <summary className="cursor-pointer select-none text-sm font-medium text-brand hover:underline">
+                <span className="group-open:hidden">Show details by stage</span>
+                <span className="hidden group-open:inline">Hide details by stage</span>
+              </summary>
+              <table className="mt-2 w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-slate-500">
+                    <th className="py-1 font-medium">Stage</th>
+                    <th className="py-1 text-right font-medium">Bids</th>
+                    <th className="py-1 text-right font-medium">Value</th>
+                    <th className="py-1 text-right font-medium">Weighted</th>
+                  </tr>
+                </thead>
+                {pipeGroups.map((g) => (
+                  <tbody key={g.key} className="border-t border-slate-100">
+                    {g.rows.map((x) => (
+                      <tr key={x.stage} className={x.count ? "" : "text-slate-400"}>
+                        <td className="py-1">
+                          <Link href={listHref({ stage: x.stage })} className="flex items-center gap-2 hover:underline">
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: g.color }} aria-hidden />
+                            {BID_STAGE_LABEL[x.stage]}
+                          </Link>
+                          {/* Share of the largest stage's value */}
+                          <div className="ml-[1.125rem] mt-0.5 h-1.5 rounded-r-[4px] bg-slate-100">
+                            <div className="h-full rounded-r-[4px]" style={{ width: `${(x.value / maxStage) * 100}%`, minWidth: x.value ? 3 : 0, background: g.color }} />
+                          </div>
+                        </td>
+                        <td className="py-1 text-right align-top tabular-nums">{x.count}</td>
+                        <td className="py-1 text-right align-top font-semibold tabular-nums text-navy">{x.count ? usdShort(x.value) : "—"}</td>
+                        <td className="py-1 text-right align-top tabular-nums">{x.count ? usdShort(x.weighted) : "—"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                ))}
+              </table>
+            </details>
           </Card>
           <Card title="Weighted forecast by expected award month" note="Open bids · USD" className="xl:col-span-5">
             <ValueColumns
@@ -275,7 +322,7 @@ export default async function BidDashboard(props: { searchParams: Promise<{ bu?:
             )}
           </Card>
           <Card title="Needs attention" className="xl:col-span-3">
-            <div className="max-h-[22rem] space-y-3 overflow-y-auto">
+            <div className="max-h-[17rem] space-y-3 overflow-y-auto">
               <div>
                 <h4 className="text-xs font-semibold uppercase tracking-wide text-red-700">Closing date passed, not submitted ({s.attention.notSubmitted.length})</h4>
                 <BidList rows={s.attention.notSubmitted} empty="None." detail={(r) => <span className="text-red-600">closed {fmtPlainDate(r.closingDate)}</span>} />

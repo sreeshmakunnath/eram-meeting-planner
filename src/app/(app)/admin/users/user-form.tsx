@@ -46,14 +46,12 @@ export async function UserForm({
   const managers = (isSuperAdmin(me) ? allUsers : allUsers.filter((u) => u.buIds.map(Number).some((b) => sameUnits.includes(b)) || managerIds.includes(u.id))).filter(
     (u) => u.id !== user?.id && !below.includes(u.id),
   );
-  // Direct reports (edit only): anyone not above the user. A BU Admin sees people who share one of the user's
+  // Direct reports: anyone not above the user. A BU Admin sees people who share one of the user's
   // units and belong only to the Admin's units (the ones they manage), plus the current reports.
   const mine = (u: (typeof allUsers)[number]) => u.buIds.length > 0 && u.buIds.map(Number).every((b) => me.buIds.includes(b));
-  const reports = user
-    ? (isSuperAdmin(me) ? allUsers : allUsers.filter((u) => (mine(u) && u.buIds.map(Number).some((b) => sameUnits.includes(b))) || reportIds.includes(u.id))).filter(
-        (u) => u.id !== user.id && !above.includes(u.id),
-      )
-    : [];
+  const reports = (isSuperAdmin(me) ? allUsers : allUsers.filter((u) => (mine(u) && u.buIds.map(Number).some((b) => sameUnits.includes(b))) || reportIds.includes(u.id))).filter(
+    (u) => u.id !== user?.id && !above.includes(u.id),
+  );
   const noManagerText = user && !managers.length && below.length ? `Everyone else already reports to ${user.fullName}, directly or further down, so no one can be their manager without making a loop.` : "No one to pick yet.";
   return (
     <ActionForm action={action} className="card p-6">
@@ -104,35 +102,37 @@ export async function UserForm({
         <Field label="Mobile number" hint="e.g. +966 5X XXX XXXX">
           <input name="mobile" className="input" defaultValue={user?.mobile ?? ""} maxLength={20} />
         </Field>
-        <div className="md:row-span-2">
+        <div className="md:col-span-2">
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label={user ? "New password" : "Password"}>
+              <input name="password" type="password" className="input" autoComplete="new-password" maxLength={100} />
+            </Field>
+            <Field label={user ? "Confirm new password" : "Confirm password"}>
+              <input name="confirmPassword" type="password" className="input" autoComplete="new-password" maxLength={100} />
+            </Field>
+          </div>
+          <p className="mt-1 text-xs text-slate-500">
+            {user
+              ? "Leave both blank to keep the current password."
+              : "Optional. Leave both blank to email the user a link to set their own. 8+ characters with an upper-case letter, a number and a symbol."}
+          </p>
+        </div>
+        <div>
           <span className="label">Reporting managers</span>
           <CheckboxList name="managerIds" options={managers.map((u) => ({ id: u.id, label: u.fullName }))} selected={managerIds} empty={noManagerText} />
           <p className="mt-1 text-xs text-slate-500">One or more. Managers see this person&apos;s tasks, meetings and bids (and those of anyone under them).{!isSuperAdmin(me) && " Only people in this user's business units can be picked."}</p>
         </div>
-        {user && (
-          <div className="md:row-span-2">
-            <span className="label">Direct reports</span>
-            <input type="hidden" name="reportsField" value="1" />
-            <CheckboxList name="reportIds" options={reports.map((u) => ({ id: u.id, label: u.fullName }))} selected={reportIds} empty="No one to pick yet." />
-            <p className="mt-1 text-xs text-slate-500">
-              People who report to {user.fullName}. Untick to remove; their other managers stay. People {user.fullName} reports to (directly or higher up) can't be picked.
-              {!isSuperAdmin(me) && " Only people you manage can be changed."}
-            </p>
-          </div>
-        )}
-        <Field
-          label={user ? "New password" : "Password"}
-          hint={
-            user
-              ? "Leave blank to keep the current password."
-              : "Optional. Leave blank to email the user a link to set their own. 8+ characters with an upper-case letter, a number and a symbol."
-          }
-        >
-          <input name="password" type="password" className="input" autoComplete="new-password" maxLength={100} />
-        </Field>
-        <Field label={user ? "Confirm new password" : "Confirm password"}>
-          <input name="confirmPassword" type="password" className="input" autoComplete="new-password" maxLength={100} />
-        </Field>
+        <div>
+          <span className="label">Direct reports</span>
+          <input type="hidden" name="reportsField" value="1" />
+          <CheckboxList name="reportIds" options={reports.map((u) => ({ id: u.id, label: u.fullName }))} selected={reportIds} empty="No one to pick yet." />
+          <p className="mt-1 text-xs text-slate-500">
+            {user
+              ? `People who report to ${user.fullName}. Untick to remove; their other managers stay. People ${user.fullName} reports to (directly or higher up) can't be picked.`
+              : "Optional. People who will report to this user; their other managers stay."}
+            {!isSuperAdmin(me) && " Only people you manage can be changed."}
+          </p>
+        </div>
         <div>
           <span className="label">Business unit access</span>
           <CheckboxList name="businessUnitIds" options={bus.map((b) => ({ id: b.id, label: b.name }))} selected={buIds} empty="No business units yet." />

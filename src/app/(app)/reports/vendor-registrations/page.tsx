@@ -1,28 +1,23 @@
-import { and, asc, eq, exists, ilike, or, sql, type SQL } from "drizzle-orm";
 import { PdfButton } from "@/components/pdf-export";
 import Link from "next/link";
 import { pageHref, pageOf, Pager } from "@/components/pager";
 import { AutoSubmitSelect } from "@/components/auto-submit-select";
 import { Donut } from "@/components/dashboard-charts";
 import { Badge, Empty, PageHeader } from "@/components/ui";
-import { db, schema } from "@/db";
-import { clientVisibleTo, selectableBus, teamOf, teamIds } from "@/lib/access";
-import { isAdmin, isSuperAdmin, requireUser } from "@/lib/auth";
-import { todayRiyadh } from "@/lib/meetings";
+import { isSuperAdmin, requireUser } from "@/lib/auth";
+import { vendorRegReport, type VendorRegScope } from "@/lib/vendor-reg-report";
 import {
   stageOf,
   VENDOR_REG_LABEL,
-  VENDOR_REG_OPEN,
   VENDOR_REG_STAGES,
   VENDOR_REG_STATUSES,
   VENDOR_REG_TONE,
-  type VendorRegStage,
   type VendorRegStatus,
 } from "@/lib/vendor-reg";
 
 const day = (s: string | Date) => new Date(s).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Riyadh" });
 
-type Scope = "mine" | "team" | "all";
+type Scope = VendorRegScope;
 type Q = { scope?: Scope; status?: string | null; stage?: string | null; bu?: number | null; q?: string | null; assignee?: number | "none" | null };
 type Stats = { total: number; open: number; hold: number; completed: number; overdue: number };
 const blank = (): Stats => ({ total: 0, open: 0, hold: 0, completed: 0, overdue: 0 });
@@ -36,70 +31,7 @@ const blank = (): Stats => ({ total: 0, open: 0, hold: 0, completed: 0, overdue:
 export default async function VendorRegistrationReport(props: { searchParams: Promise<{ scope?: string; status?: string; stage?: string; bu?: string; mine?: string; page?: string; q?: string; all?: string; assignee?: string }> }) {
   const sp = await props.searchParams;
   const me = await requireUser();
-  const admin = isAdmin(me);
-  const vr = schema.vendorRegistrations;
-  const [team, units] = await Promise.all([teamIds(me.id), selectableBus(me)]);
-
-  const scopes: { key: Scope; label: string }[] = [
-    { key: "mine", label: "With me" },
-    ...(team.length ? [{ key: "team" as const, label: "My team" }] : []),
-    ...(admin ? [{ key: "all" as const, label: isSuperAdmin(me) ? "All business units" : "All in my business units" }] : []),
-  ];
-  const asked = (sp.mine === "1" ? "mine" : sp.scope) as Scope | undefined;
-  const scope: Scope = scopes.some((s) => s.key === asked) ? asked! : admin ? "all" : "mine";
-  // "OPEN" = everything not completed
-  const status = sp.status === "OPEN" || VENDOR_REG_STATUSES.includes(sp.status as VendorRegStatus) ? sp.status! : null;
-  const stage = VENDOR_REG_STAGES.some((g) => g.key === sp.stage) ? (sp.stage as VendorRegStage) : null;
-  const bu = units.find((u) => u.id === Number(sp.bu)) ?? null;
-  // One person ("none" = unassigned). Applied after loading, so the per-person table still shows everyone.
-  const assignee: number | "none" | null = scope === "mine" ? null : sp.assignee === "none" ? "none" : Number(sp.assignee) > 0 ? Number(sp.assignee) : null;
-
-  const search = sp.q?.trim().slice(0, 100) || null;
-  const where: (SQL | undefined)[] = [clientVisibleTo(me)];
-  // Text search: the registration status in words, or the client
-  if (search) {
-    const like = `%${search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-    where.push(or(ilike(vr.registrationStatus, like), ilike(schema.clients.name, like), ilike(schema.clients.clientCode, like)));
-  }
-  if (scope === "mine") where.push(eq(vr.assigneeId, me.id));
-  if (scope === "team") where.push(sql`${vr.assigneeId} in ${teamOf(me.id)}`);
-  if (bu)
-    where.push(
-      exists(
-        db
-          .select({ one: sql`1` })
-          .from(schema.clients)
-          .where(and(eq(schema.clients.id, vr.clientId), eq(schema.clients.businessUnitId, bu.id))),
-      ),
-    );
-  const loaded = await db
-    .select({
-      id: vr.id,
-      clientId: vr.clientId,
-      buId: schema.clients.businessUnitId,
-      assigneeId: vr.assigneeId,
-      client: schema.clients.name,
-      title: vr.title,
-      status: vr.status,
-      registrationStatus: vr.registrationStatus,
-      dueDate: vr.dueDate,
-      updatedAt: vr.updatedAt,
-      vendorCode: vr.vendorCode,
-      assignee: schema.users.fullName,
-    })
-    .from(vr)
-    .innerJoin(schema.clients, eq(vr.clientId, schema.clients.id))
-    .leftJoin(schema.users, eq(vr.assigneeId, schema.users.id))
-    .where(and(...where))
-    .orderBy(sql`${vr.dueDate} asc nulls last`, asc(schema.clients.name));
-
-  const rows = assignee == null ? loaded : loaded.filter((r) => (assignee === "none" ? r.assigneeId == null : r.assigneeId === assignee));
-  const assigneeName = assignee === "none" ? "Unassigned" : assignee ? (loaded.find((r) => r.assigneeId === assignee)?.assignee ?? null) : null;
-
-  const today = todayRiyadh();
-  const overdue = (r: (typeof rows)[number]) => !!r.dueDate && r.status !== "COMPLETED" && r.dueDate < today;
-  const isOpen = (s: VendorRegStatus) => VENDOR_REG_OPEN.includes(s);
-  const shown = rows.filter((r) => (status === "OPEN" ? isOpen(r.status) : !status || r.status === status) && (!stage || stageOf(r.status) === stage));
+  const { admin, scopes, scope, status, stage, bu, units, assignee, assigneeName, search, loaded, rows, shown, overdue, isOpen } = await vendorRegReport(me, sp);
   const pg = pageOf(sp.all ? "all" : sp.page, shown.length);
   const openCount = rows.filter((r) => isOpen(r.status)).length;
   const counts = VENDOR_REG_STATUSES.map((s) => [s, rows.filter((r) => r.status === s).length] as const);
@@ -177,6 +109,9 @@ export default async function VendorRegistrationReport(props: { searchParams: Pr
                 Import
               </Link>
             )}
+            <a href={`/api/vendor-registrations/export${href({ status, stage }).replace(/^\/reports\/vendor-registrations/, "")}`} className="btn-secondary print:hidden">
+              Export Excel
+            </a>
             <PdfButton title="Client vendor registrations" />
           </>
         }
